@@ -228,7 +228,7 @@ Get a working UI with dashboard and terminal embedding. Keep it functional, not 
 
 **7a. Automation rule engine** (`src/application/automation-engine/`)
 - Rule storage: trigger type + action type + config, stored in DB per track
-- Supported triggers: `schedule` (cron), `git-change`, `issue-status-change`, `session-end`, `manual`
+- Supported triggers: `schedule` (cron), `git-change`, `session-end`, `manual`
 - Supported actions: `regenerate-summary`, `run-agent-prompt`, `sync-issues`
 - Cron scheduler for time-based triggers (node-cron)
 - Event listener for domain events (git change detected, session ended, etc.)

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Workshop SessionEnd hook — notifies the Workshop API when a Claude Code session ends.
-# Called for ALL sessions with permission hooks (not just workflow executions).
+# Called for ALL sessions with permission hooks.
 #
 # The Workshop session ID is passed via WORKSHOP_SESSION_ID env var (set in the
 # hook command by the terminal manager). Claude Code also sends session metadata

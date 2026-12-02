@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { homedir } from 'os';
 import path from 'path';
 import { Router } from 'express';
-import type { TrackId, SessionId, SessionProvider, RepoId, PathId, AgentId, AutomationRuleId, TemplateId, TerminalLayout, TodoId, WorkflowIssue } from '@foundation/types';
+import type { TrackId, SessionId, SessionProvider, RepoId, PathId, AgentId, AutomationRuleId, TemplateId, TerminalLayout, TodoId } from '@foundation/types';
 import { resolveSessionProvider } from '@foundation/types.js';
 import { VAULT_ROOT } from '@foundation/config.js';
 import { createTrackRepository } from '@infrastructure/persistence/track-repository.js';
@@ -33,28 +33,11 @@ import { createAgentRouter } from './agent-routes.js';
 import { createSkillRouter } from './skill-routes.js';
 import { createVaultRouter } from './vault-routes.js';
 import { createScheduledTaskRouter } from './scheduled-task-routes.js';
-import { createWorkflowRouter } from './workflow-routes.js';
-import { createTodoWorkflowRouter } from './todo-workflow-routes.js';
-import { createPlaybookRouter } from './workflow-playbook-routes.js';
-import { createWorkflowProposalRouter } from './workflow-proposal-routes.js';
-import { createWorkflowIssueRepository, createWorkflowTransitionRepository } from '@infrastructure/persistence/workflow-repository.js';
-import { createIssueDependencyRepository } from '@infrastructure/persistence/workflow-dependency-repository.js';
-import { createWorkflowEngine } from '@application/workflow/engine.js';
-import { createExecutionDispatcher } from '@application/workflow/execution-dispatcher.js';
-import { createAgentDispatcher } from '@application/workflow/agent-dispatcher.js';
-import { createDispatchCoordinator } from '@application/workflow/dispatch-coordinator.js';
-import { generateShiftReport } from '@application/workflow/shift-report.js';
-import { createUsageTracker } from '@infrastructure/usage/usage-tracker.js';
-import { createUsagePacingPoller } from '@application/usage/usage-pacing-poller.js';
-import { createTopologyLoader } from '@application/workflow/topology-loader.js';
-import { createPlaybookRepository } from '@infrastructure/persistence/workflow-playbook-repository.js';
-import { createAgentRoleRepository } from '@infrastructure/persistence/workflow-agent-role-repository.js';
 import { createExecutionHookRouter } from './execution-hook-routes.js';
 import { createActivityHookRouter } from './activity-hook-routes.js';
 import { createPermissionRouter } from './permission-routes.js';
 import { createPermissionRepository } from '@infrastructure/persistence/permission-repository.js';
 import { createPermissionService } from '@application/permissions/permission-service.js';
-import { recoverStuckIssues } from '@application/workflow/startup-recovery.js';
 import { broadcast } from './events.js';
 import { createDiscussionTeamRepository } from '@infrastructure/persistence/discussion-team-repository.js';
 import { createDiscussionRepository } from '@infrastructure/persistence/discussion-repository.js';
@@ -252,7 +235,6 @@ export function createApiRouter(deps: ApiRouterDeps = {}): Router {
   const vaultReader = createVaultReader(VAULT_ROOT);
   const vaultWriter = createVaultWriter(VAULT_ROOT);
   const vaultProvisioner = createVaultProvisioner(VAULT_ROOT);
-  vaultProvisioner.seedPlaybookPatterns();
   const settingsRepo = createSettingsRepository();
 
   // PR monitor infrastructure — wired before the todo router so todo updates
@@ -386,159 +368,11 @@ export function createApiRouter(deps: ApiRouterDeps = {}): Router {
   });
   router.use(scheduledTaskRouter);
 
-  // Mount workflow sub-router
-  const workflowIssues = createWorkflowIssueRepository();
-  const workflowTransitions = createWorkflowTransitionRepository();
-  const issueDependencies = createIssueDependencyRepository();
-  const workflowPlaybooks = createPlaybookRepository();
-  const workflowAgentRoles = createAgentRoleRepository();
-  const topologyLoader = createTopologyLoader({ playbooks: workflowPlaybooks });
-
-  // Create a mutable callback holder for epic advanced events (circular dependency resolution)
-  let epicAdvancedCallback: ((issue: WorkflowIssue) => Promise<void>) | undefined;
-  let taskUnblockedCallback: ((issue: WorkflowIssue) => Promise<void>) | undefined;
-
-  const workflowEngine = createWorkflowEngine({
-    issues: workflowIssues,
-    transitions: workflowTransitions,
-    dependencies: issueDependencies,
-    topologyLoader,
-    playbooks: workflowPlaybooks,
-    onEpicAdvanced: async (issue) => {
-      if (epicAdvancedCallback) await epicAdvancedCallback(issue);
-    },
-    onTaskUnblocked: async (issue) => {
-      if (taskUnblockedCallback) await taskUnblockedCallback(issue);
-    },
-    onTerminalState: async (issue) => {
-      console.log(
-        `[workflow] Issue ${issue.id} reached terminal state "${issue.state}"` +
-        (issue.playbookRowId ? ` (playbook: ${issue.playbookRowId})` : ''),
-      );
-      broadcast('workflow:terminal', issue.trackId ?? issue.id);
-    },
-  });
-
-  // Execution dispatcher — handles plan-review → executing dispatch
-  const executionDispatcher = createExecutionDispatcher({
-    engine: workflowEngine,
-    issues: workflowIssues,
-    tracks,
-    terminal,
-    topologyLoader,
-  });
-
-  // Agent dispatcher — handles all other agent-actionable states
-  const agentDispatcher = createAgentDispatcher({
-    issues: workflowIssues,
-    tracks,
-    terminal,
-    topologyLoader,
-    agentRoles: workflowAgentRoles,
-  });
-
-  // Unified coordinator — routes transitions through the right dispatcher
-  // Dark Factory usage pacing — reads local token logs (free) to estimate 5h-window usage.
-  const usageTracker = createUsageTracker({ settings: settingsRepo });
-  const USAGE_THRESHOLD = 0.75;
-
-  const dispatchCoordinator = createDispatchCoordinator({
-    engine: workflowEngine,
-    issues: workflowIssues,
-    executionDispatcher,
-    agentDispatcher,
-    topologyLoader,
-    // Workflows dispatched from a todo move it to review when they finish.
-    onTerminal: async (issue) => {
-      const todoId = issue.stateData?.todoId;
-      if (typeof todoId !== 'string') return;
-      const todo = todos.findById(todoId as TodoId);
-      if (!todo || todo.status === 'done') return;
-      todos.update(todo.id, {
-        status: 'review',
-        resolution: `Workflow finished: ${issue.title} (${issue.state})`,
-      });
-      broadcast('todo:updated', todo.trackId);
-    },
-    // Dark Factory usage pacing: pause new autonomous work at 75% of the learned
-    // usage ceiling, leaving headroom for interactive sessions (window is account-wide).
-    usageGate: () => ({
-      over: usageTracker.isOverThreshold(USAGE_THRESHOLD),
-      resumeAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
-    }),
-    onPaused: async (issueId) => { broadcast('workflow:updated', issueId); },
-    // Dark Factory: when an autonomous issue comes to rest (awaiting merge,
-    // escalated, or done), generate a shift report and surface it to the UI.
-    onAutonomousRest: async (issueId) => {
-      const t = workflowIssues.findById(issueId);
-      if (!t) return;
-      const report = generateShiftReport(t, {
-        transitions: workflowTransitions,
-        topologyLoader,
-      });
-      workflowIssues.update(issueId, {
-        stateData: { ...(t.stateData || {}), shiftReport: report },
-      });
-      broadcast('workflow:updated', issueId);
-    },
-  });
-
-  router.use(createTodoWorkflowRouter({
-    todos,
-    playbooks: workflowPlaybooks,
-    engine: workflowEngine,
-    issues: workflowIssues,
-    coordinator: dispatchCoordinator,
-    broadcast,
-  }));
-
-  // Wire the callback after coordinator exists (B4 fix: parent epic dispatch)
-  epicAdvancedCallback = async (epic) => {
-    await dispatchCoordinator.dispatchForCurrentState(epic.id);
-  };
-  taskUnblockedCallback = async (task) => {
-    console.log(`Task unblocked: ${task.id} -> ${task.state}, dispatching agent`);
-    await dispatchCoordinator.dispatchForCurrentState(task.id);
-  };
-
-  const workflowRouter = createWorkflowRouter({
-    engine: workflowEngine,
-    issues: workflowIssues,
-    transitions: workflowTransitions,
-    dependencies: issueDependencies,
-    dispatcher: dispatchCoordinator,
-    topologyLoader,
-    playbooks: workflowPlaybooks,
-    projectRoot,
-  });
-  router.use(workflowRouter);
-
-  // Workflow playbook routes (playbook registry, agent roles, validation)
-  const playbookRouter = createPlaybookRouter({
-    playbooks: workflowPlaybooks,
-    agentRoles: workflowAgentRoles,
-  });
-  router.use(playbookRouter);
-
-  // Workflow proposal routes (propose and approve workflow assignments)
-  const workflowProposalRouter = createWorkflowProposalRouter({
-    engine: workflowEngine,
-    issues: workflowIssues,
-    playbooks: workflowPlaybooks,
-    agentRoles: workflowAgentRoles,
-    topologyLoader,
-    dispatcher: dispatchCoordinator,
-  });
-  router.use(workflowProposalRouter);
-
-  // Execution hook routes (SubagentStop + SessionEnd + SessionStart callbacks)
+  // Session lifecycle hook routes (SessionStart + SessionEnd callbacks)
   const executionHookRouter = createExecutionHookRouter({
-    engine: workflowEngine,
-    issues: workflowIssues,
     terminal,
     sessions,
     taskRuns: scheduledTaskRuns,
-    usageTracker,
   });
   router.use(executionHookRouter);
   router.use(createActivityHookRouter({ terminal }));
@@ -562,67 +396,6 @@ export function createApiRouter(deps: ApiRouterDeps = {}): Router {
       }),
     }),
   );
-
-  // Dark Factory usage-pacing poller — resumes paused autonomous epics once the
-  // usage window drains back under threshold. (Proactive pause happens at dispatch.)
-  const usagePacingPoller = createUsagePacingPoller({
-    issues: workflowIssues,
-    usageTracker,
-    dispatcher: dispatchCoordinator,
-    onResumed: (id) => broadcast('workflow:updated', id),
-    threshold: USAGE_THRESHOLD,
-  });
-  usagePacingPoller.start();
-  process.on('SIGINT', () => usagePacingPoller.stop());
-  process.on('SIGTERM', () => usagePacingPoller.stop());
-
-  // Recover stuck workflow issues on startup (delay to let session sync finish first)
-  setTimeout(async () => {
-    try {
-      const result = await recoverStuckIssues({
-        issues: workflowIssues,
-        sessions,
-        dispatcher: dispatchCoordinator,
-        topologyLoader,
-      });
-      if (result.redispatched.length > 0) {
-        console.log(
-          `[workflow-recovery] Startup recovery complete: ${result.redispatched.length} issue(s) re-dispatched`,
-        );
-        for (const id of result.redispatched) {
-          broadcast('workflow:dispatched', id);
-        }
-      }
-      if (result.errors.length > 0) {
-        console.warn(
-          `[workflow-recovery] ${result.errors.length} issue(s) failed to re-dispatch`,
-        );
-      }
-    } catch (err) {
-      console.error('[workflow-recovery] Startup recovery failed:', err);
-    }
-  }, 5_000);
-
-  // Periodic workflow recovery — check every 2 minutes for agent-actionable
-  // issues whose sessions have died mid-operation
-  const recoveryDeps = { issues: workflowIssues, sessions, dispatcher: dispatchCoordinator, topologyLoader };
-  const recoveryInterval = setInterval(async () => {
-    try {
-      const result = await recoverStuckIssues(recoveryDeps);
-      if (result.redispatched.length > 0) {
-        console.log(
-          `[workflow-recovery] Periodic recovery: ${result.redispatched.length} issue(s) re-dispatched`,
-        );
-        for (const id of result.redispatched) {
-          broadcast('workflow:dispatched', id);
-        }
-      }
-    } catch (err) {
-      console.error('[workflow-recovery] Periodic recovery failed:', err);
-    }
-  }, 120_000);
-  process.on('SIGINT', () => clearInterval(recoveryInterval));
-  process.on('SIGTERM', () => clearInterval(recoveryInterval));
 
   // Mount discussion sub-router
   const discussionTeams = createDiscussionTeamRepository();

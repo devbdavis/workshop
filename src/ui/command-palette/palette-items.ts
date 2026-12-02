@@ -1,7 +1,7 @@
-import type { PrReview, Session, Todo, Track, WorkflowIssue } from '@foundation/types';
+import type { PrReview, Session, Todo, Track } from '@foundation/types';
 import { groupSessionsByTrack, isVisibleTrack } from '../session-overview/group-sessions';
 
-export type PaletteKind = 'Page' | 'Settings' | 'Track' | 'Session' | 'Todo' | 'Epic' | 'PR';
+export type PaletteKind = 'Page' | 'Settings' | 'Track' | 'Session' | 'Todo' | 'PR';
 
 export interface PaletteItem {
   key: string;
@@ -18,7 +18,6 @@ export interface PaletteData {
   tracks: Track[];
   sessions: Session[];
   todos: Todo[];
-  epics: WorkflowIssue[];
   reviews: PrReview[];
 }
 
@@ -43,7 +42,6 @@ export function buildItems(d: PaletteData, statics: PaletteItem[]): PaletteItem[
     ...d.todos
       .filter((t) => t.status !== 'done')
       .map((t): PaletteItem => ({ key: `d:${t.id}`, kind: 'Todo', label: t.title, sub: trackName.get(t.trackId), to: `/kanban?todo=${t.id}`, at: t.updatedAt })),
-    ...d.epics.map((e): PaletteItem => ({ key: `e:${e.id}`, kind: 'Epic', label: e.title, sub: e.state, to: `/workflow/${e.id}`, at: e.updatedAt })),
     ...d.reviews
       .filter((r) => r.state !== 'removed' && r.state !== 'dismissed')
       .map((r): PaletteItem => ({

@@ -446,7 +446,6 @@ export function TodoDetailModal({ todo, tracks, onClose, onSave, onDelete, onDis
                   <DispatchDropdown
                     agents={agents}
                     popUp
-                    hideWorkflows
                     onSelect={(opts) => {
                       setShowHandoff(false);
                       onDispatch(todo.id, { ...opts, handoff: true });

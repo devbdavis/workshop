@@ -16,7 +16,7 @@ const STATICS: PaletteItem[] = [
 
 const IS_MAC = /mac|iphone|ipad|ipod/i.test(navigator.platform);
 
-const EMPTY: PaletteData = { tracks: [], sessions: [], todos: [], epics: [], reviews: [] };
+const EMPTY: PaletteData = { tracks: [], sessions: [], todos: [], reviews: [] };
 
 function getJson<T>(url: string): Promise<T[]> {
   return fetch(url)
@@ -62,10 +62,9 @@ export function CommandPalette() {
       getJson<PaletteData['tracks'][number]>('/api/tracks'),
       getJson<PaletteData['sessions'][number]>('/api/sessions'),
       getJson<PaletteData['todos'][number]>('/api/todos'),
-      getJson<PaletteData['epics'][number]>('/api/workflow/issues?type=epic'),
       getJson<PaletteData['reviews'][number]>('/api/pr-reviews'),
-    ]).then(([tracks, sessions, todos, epics, reviews]) => {
-      setData({ tracks, sessions, todos, epics, reviews });
+    ]).then(([tracks, sessions, todos, reviews]) => {
+      setData({ tracks, sessions, todos, reviews });
       setActive(0); // results reorder under the cursor; don't let Enter pick an unseen row
     });
   }, [open]);
@@ -108,7 +107,7 @@ export function CommandPalette() {
               setActive(0);
             }}
             onKeyDown={onInputKey}
-            placeholder="Jump to track, session, todo, epic, PR, page…"
+            placeholder="Jump to track, session, todo, PR, page…"
             role="combobox"
             aria-expanded="true"
             aria-controls="command-palette-list"

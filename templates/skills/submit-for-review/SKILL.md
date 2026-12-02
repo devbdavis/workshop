@@ -19,7 +19,7 @@ Run steps 1–2 in parallel, then proceed sequentially.
 
 ### 2. Check task tracking
 
-- If Workshop MCP tools are available (`workshop_list_todos`, `workshop_list_workflow_issues`), query for in-progress todos or issues that match the work being completed
+- If Workshop MCP tools are available (`workshop_list_todos`), query for in-progress todos that match the work being completed
 - Note any items to move to a ready-for-review state after the PR is created
 
 ### 3. Stage and commit (if there are uncommitted changes)
@@ -98,7 +98,6 @@ After the PR URL is confirmed:
 - If Workshop MCP tools are available:
   - Move any matching in-progress todos to a **ready-for-review** state via `workshop_update_todo` — never mark them `done`. Marking a todo done closes out the session, and the work isn't done until review passes. Record the PR URL in the todo's **resolution** field so the link is preserved.
   - **Also pass `pullRequests: [{ url, title }]`** on the same `workshop_update_todo` call. Workshop's server automatically registers the PR with its background monitor as soon as that field is set — there is no separate call to make. The monitor polls the forge (GitHub via your `gh` CLI auth; Gitea/Forgejo via your `tea` login) every couple of minutes, surfaces failing CI checks and unresolved review comments in the Session view, and offers one-click sub-agent dispatch for "fix the build" or "address comment N". Skipping this means the user loses the post-submit feedback loop.
-  - If working within a workflow issue, transition it to `integration-review` via `workshop_transition_issue` and include the PR URL in the transition data
 - If no Workshop tools are available, skip this step silently
 
 ### 7. Report back

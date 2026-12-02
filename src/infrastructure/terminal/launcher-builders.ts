@@ -23,7 +23,6 @@ function permissionHookCommand(mode: string): string {
  * ALL sessions get SessionStart + SessionEnd hooks so we can track Claude's
  * session ID for --resume support, plus activity hooks (UserPromptSubmit, Stop,
  * Notification, PreToolUse) that report working/idle/needs-input instantly.
- * SubagentStop is added when an executionIssueId is present (workflow progress tracking).
  *
  * All hooks use type: 'command' (curl scripts) — Claude Code does not support
  * type: 'http' hooks and silently ignores them.
@@ -32,7 +31,6 @@ export function writeHookSettings(
   sessionDir: string,
   sessionId: string,
   options?: {
-    executionIssueId?: string;
     mcpServers?: Record<string, unknown>;
     enabledPlugins?: Record<string, boolean>;
     /** --print runs have no TUI to watch; their end-of-run Stop must not raise an idle alert. */
@@ -115,38 +113,6 @@ export function writeHookSettings(
     ],
   };
   hooks.PreToolUse = [...(hooks.PreToolUse ?? []), prGate, permissionHook('claude-pretool', 5)];
-
-  // --- SubagentStop: workflow progress tracking ---
-
-  if (options?.executionIssueId) {
-    const agentProgressScript = path.join(scriptsDir, 'agent-progress-hook.sh');
-    hooks.SubagentStop = [
-      {
-        hooks: [
-          {
-            type: 'command',
-            command: `WORKSHOP_API_URL=${WORKSHOP_API_URL} WORKSHOP_SESSION_ID=${sessionId} WORKSHOP_ISSUE_ID=${options.executionIssueId} ${agentProgressScript}`,
-          },
-        ],
-      },
-    ];
-
-    // StopFailure (matcher: rate_limit) — Dark Factory usage pacing. When an
-    // autonomous run hits the Claude usage wall, calibrate the ceiling and pause
-    // the run until the window resets. No-ops server-side for non-autonomous issues.
-    const stopFailureScript = path.join(scriptsDir, 'agent-stopfailure-hook.sh');
-    hooks.StopFailure = [
-      {
-        matcher: 'rate_limit',
-        hooks: [
-          {
-            type: 'command',
-            command: `WORKSHOP_API_URL=${WORKSHOP_API_URL} WORKSHOP_SESSION_ID=${sessionId} WORKSHOP_ISSUE_ID=${options.executionIssueId} ${stopFailureScript}`,
-          },
-        ],
-      },
-    ];
-  }
 
   const settings: Record<string, unknown> = { hooks };
   if (options?.mcpServers) {
@@ -284,10 +250,8 @@ export function buildClaudeLauncher(
 
   const isScheduled =
     options?.background && !options?.todoId && !options?.interactive && !options?.claudeResumeId;
-  // Always write a settings file (SessionStart + SessionEnd hooks for resume tracking,
-  // SubagentStop for workflow progress if executionIssueId is present).
+  // Always write a settings file (SessionStart + SessionEnd hooks for resume tracking).
   const settingsFile = writeHookSettings(sessionDir, sessionId, {
-    executionIssueId: options?.executionIssueId,
     mcpServers: options?.mcpServers,
     enabledPlugins: options?.enabledPlugins,
     skipActivityHooks: !!isScheduled,

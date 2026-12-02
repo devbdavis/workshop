@@ -1,7 +1,7 @@
 /**
- * Hook endpoints for the execution integration pipeline.
+ * Claude Code session lifecycle hooks.
  *
- * - /hooks/agent-progress — SubagentStop HTTP hook: tracks which agents completed
+ * - /hooks/session-start — captures the Claude session ID for --resume
  * - /hooks/session-end — SessionEnd command hook callback: cleans up finished sessions
  */
 import { execSync } from 'child_process';
@@ -9,24 +9,16 @@ import { writeFileSync, mkdirSync } from 'fs';
 import path from 'path';
 import os from 'os';
 import { Router } from 'express';
-import type { SessionId, WorkflowIssueId, ExecutionData } from '@foundation/types';
+import type { SessionId } from '@foundation/types';
 import type { SessionRepository } from '@domain/session/repository.js';
-import type { WorkflowIssueRepository } from '@domain/workflow/issue-repository.js';
-import type { WorkflowEngine } from '@application/workflow/engine.js';
 import type { TerminalManager } from '@infrastructure/terminal/manager.js';
 import type { ScheduledTaskRunRepository } from '@domain/scheduled-task/repository.js';
-import type { UsageTracker } from '@infrastructure/usage/usage-tracker.js';
-import { isAutonomous } from '@application/workflow/autonomy.js';
 import { broadcast } from './events.js';
 
 export interface ExecutionHookRouterDeps {
-  engine: WorkflowEngine;
-  issues: WorkflowIssueRepository;
   terminal: TerminalManager;
   sessions: SessionRepository;
   taskRuns: ScheduledTaskRunRepository;
-  /** Dark Factory usage pacing — calibrates the ceiling when a run hits the wall */
-  usageTracker?: UsageTracker;
 }
 
 const SESSION_DATA_DIR = path.join(os.homedir(), '.workshop', 'sessions');
@@ -56,52 +48,7 @@ function captureOutputToFile(sessionId: string, tmuxSession: string, maxLines = 
 
 export function createExecutionHookRouter(deps: ExecutionHookRouterDeps): Router {
   const router = Router();
-  const { engine, issues, terminal, sessions, taskRuns, usageTracker } = deps;
-
-  /**
-   * StopFailure hook (matcher: rate_limit) — Dark Factory usage pacing backstop.
-   * Fires when an autonomous run's turn ends on a usage-limit error. Calibrates
-   * the usage ceiling from the token count at the wall and pauses the run; the
-   * usage-pacing poller resumes it once the window drains below threshold.
-   */
-  router.post('/hooks/stop-failure', (req, res) => {
-    try {
-      const issueId = req.headers['x-workshop-issue'] as string | undefined;
-      if (!issueId) { res.json({}); return; }
-
-      const issue = issues.findById(issueId as WorkflowIssueId);
-      if (!issue || !isAutonomous(issue, issues)) { res.json({}); return; }
-
-      const error = req.body?.error;
-      if (error && error !== 'rate_limit') { res.json({}); return; }
-      const banner = typeof req.body?.last_assistant_message === 'string'
-        ? req.body.last_assistant_message
-        : undefined;
-
-      // Calibrate the ceiling: tokens burned this window ≈ the limit.
-      if (usageTracker) {
-        try {
-          const { windowTokens } = usageTracker.readWindowTokens();
-          usageTracker.recordCeiling(windowTokens);
-        } catch (calErr) {
-          console.warn('[dark-factory] usage ceiling calibration failed:', calErr);
-        }
-      }
-
-      // 1h floor; the poller gates the real resume on the trailing window draining below threshold.
-      const pausedUntil = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-      const sd = (issue.stateData || {}) as Record<string, unknown>;
-      issues.update(issue.id, {
-        stateData: { ...sd, paused: true, pausedUntil, pausedReason: banner || 'Claude usage limit reached' },
-      });
-      broadcast('workflow:updated', issue.id);
-      console.warn(`[dark-factory] Issue ${issue.id} hit the usage wall — paused, will resume after reset.`);
-      res.json({});
-    } catch (err) {
-      console.error('Stop-failure hook error:', err);
-      res.json({});
-    }
-  });
+  const { terminal, sessions, taskRuns } = deps;
 
   /**
    * SessionStart hook — Claude Code sends this when a session begins.
@@ -136,57 +83,8 @@ export function createExecutionHookRouter(deps: ExecutionHookRouterDeps): Router
   });
 
   /**
-   * SubagentStop hook — Claude Code sends this when a Task-spawned sub-agent completes.
-   * Updates the issue's stateData.agentProgress to track pipeline progress.
-   */
-  router.post('/hooks/agent-progress', (req, res) => {
-    try {
-      const issueId = req.headers['x-workshop-issue'] as string | undefined;
-      const sessionId = req.headers['x-workshop-session'] as string | undefined;
-
-      if (!issueId || !sessionId) {
-        res.json({});
-        return;
-      }
-
-      const issue = issues.findById(issueId as WorkflowIssueId);
-      if (!issue || issue.state !== 'executing') {
-        res.json({});
-        return;
-      }
-
-      const { subagent_type, subagent_result } = req.body;
-      const agentRole = subagent_type || 'unknown';
-
-      const existingData = (issue.stateData || {}) as ExecutionData & Record<string, unknown>;
-      const agentProgress = [...(existingData.agentProgress || [])];
-
-      agentProgress.push({
-        role: agentRole,
-        status: 'completed',
-        completedAt: new Date().toISOString(),
-        summary: typeof subagent_result === 'string'
-          ? subagent_result.slice(0, 500)
-          : undefined,
-      });
-
-      issues.update(issue.id, {
-        stateData: { ...existingData, agentProgress },
-      });
-
-      broadcast('workflow:progress', issue.id);
-      res.json({});
-    } catch (err) {
-      console.error('Agent progress hook error:', err);
-      res.json({});
-    }
-  });
-
-  /**
    * SessionEnd hook — called by scripts/session-end-hook.sh when ANY Claude session ends.
-   * Two responsibilities:
-   * 1. General cleanup: destroy the tmux session + DB record so it doesn't linger
-   * 2. Workflow safety net: if a workflow execution agent didn't self-report, mark it failed
+   * Destroys the tmux session + DB record so it doesn't linger.
    */
   router.post('/hooks/session-end', async (req, res) => {
     try {
@@ -201,28 +99,7 @@ export function createExecutionHookRouter(deps: ExecutionHookRouterDeps): Router
 
       console.log(`Session ${sessionId} ended — cleaning up`);
 
-      // 1. Workflow safety net: check if this session was bound to an issue
-      const boundIssue = issues.findByExecutionSessionId(sessionId);
-      if (boundIssue && boundIssue.state === 'executing') {
-        console.warn(
-          `Execution session ${sessionId} ended without reporting results. ` +
-          `Marking issue ${boundIssue.id} as execution-failed.`,
-        );
-        try {
-          engine.transition(
-            boundIssue.id,
-            'execution-failed',
-            { type: 'system', reason: 'Session ended without completion report' },
-            'Execution session terminated before reporting results. ' +
-            'The agent may have crashed or timed out.',
-          );
-          broadcast('workflow:transitioned', boundIssue.id);
-        } catch (transitionErr) {
-          console.error('Failed to transition issue on session end:', transitionErr);
-        }
-      }
-
-      // 2. General cleanup: soft-delete the session into the recycle bin.
+      // Soft-delete the session into the recycle bin.
       // All sessions go to Recently Deleted on exit and are purged after 7 days.
       // Skip if already soft-deleted (user manually deleted, or sync loop retired it).
       // Exception: todo-dispatched background agents (background=true, no task run) stay

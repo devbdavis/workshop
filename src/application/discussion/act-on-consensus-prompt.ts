@@ -82,26 +82,15 @@ that benefits from being tracked. Call \`workshop_create_todo\` with a clear tit
 and description summarizing the consensus, then call \`workshop_dispatch_todo\`
 to assign it to an appropriate agent.
 
-### Option C: Create a Workflow Epic
-Use when the consensus describes significant work that needs planning, multiple
-implementation tasks, or review stages. Call \`workshop_create_epic\` with:
-- A clear title capturing the feature/change
-- A thorough description that includes the full consensus context, technical
-  approach agreed upon, and any constraints mentioned in the discussion
-
-The workflow system will handle triage → planning → task splitting → implementation
-→ review automatically.
-
 ## Decision Criteria
 
 - **Lines of code < 100, single file/component** → Option A
-- **Single feature, one agent can handle, < 1 day of work** → Option B
-- **Multiple files/components, needs planning or review, multi-step** → Option C
+- **Anything larger** → Option B
 
 ## Important
 
 - Do NOT re-debate what was decided. The consensus is final.
 - Include relevant context from the discussion in whatever you create.
 - If the discussion references a specific track, create items in that track.
-- Be specific in descriptions — the next agent/workflow won't have the discussion context.`;
+- Be specific in descriptions — the next agent won't have the discussion context.`;
 }

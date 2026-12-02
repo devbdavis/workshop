@@ -90,7 +90,7 @@ export function buildMatrixPromptBlock(roomId: string, trackName: string): strin
     '- Use `mcp__matrix__react` to acknowledge messages when appropriate',
     '- Use `mcp__matrix__fetch_messages` if you need recent context',
     '',
-    'You have full access to Workshop MCP tools for managing tracks, todos, vault, and workflows.',
+    'You have full access to Workshop MCP tools for managing tracks, todos, and vault.',
     'Use them to take action on requests, not just discuss them.',
   ].join('\n');
 }

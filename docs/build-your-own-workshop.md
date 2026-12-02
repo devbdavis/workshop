@@ -1,8 +1,8 @@
 # Build Your Own Workshop: Design Doc and Prompt
 
-This doc describes everything Workshop does, with enough implementation detail to rebuild it from scratch. It's meant to be handed to an AI coding agent along with the prompt in §1. It deliberately leaves out the **Workflow** tab (epics, playbooks, the ticket pipeline) and **Discussions**. Both exist in this repo, and you shouldn't copy either one.
+This doc describes everything Workshop does, with enough implementation detail to rebuild it from scratch. It's meant to be handed to an AI coding agent along with the prompt in §1. It deliberately leaves out **Discussions**. It exists in this repo, and you shouldn't copy it.
 
-> `docs/features.md` is an older feature index. It still lists the workflow pipeline, discussions, and track summaries, and track summaries have since been removed. This doc reflects the current code (October 2026).
+> `docs/features.md` is an older feature index. It still lists discussions and track summaries, and track summaries have since been removed. This doc reflects the current code (October 2026).
 
 ---
 
@@ -903,7 +903,6 @@ Each phase should end with typecheck, tests, and a demo.
 
 ## 13. Out of scope (don't copy these)
 
-- **Workflow tab:** epics, tasks, playbooks, agent roles, human gates, usage pacing, and the SubagentStop/StopFailure execution hooks. The tables `workflow_*` and `ticket_dependencies` and the `/workflow` routes belong to it.
 - **Discussions:** teams, votes, consensus.
 - **Automation rules** (`automation_rules`): the triggers are never fired and the actions are `console.log` stubs. Scheduled tasks do this job.
 - **Track summaries:** removed. The `summaries` table is an orphan.
