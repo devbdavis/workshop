@@ -256,72 +256,6 @@ function runMigrations(db: Database.Database): void {
     // Tables already exist — safe to ignore
   }
 
-  // Migration: create workflow_tickets, workflow_transitions, and ticket_dependencies tables
-  try {
-    db.exec(`
-      CREATE TABLE workflow_tickets (
-        id TEXT PRIMARY KEY,
-        type TEXT NOT NULL CHECK(type IN ('epic', 'task')),
-        title TEXT NOT NULL,
-        description TEXT NOT NULL DEFAULT '',
-        state TEXT NOT NULL,
-        state_data TEXT,
-        parent_id TEXT REFERENCES workflow_tickets(id) ON DELETE CASCADE,
-        track_id TEXT REFERENCES tracks(id) ON DELETE SET NULL,
-        external_ticket_id TEXT REFERENCES tickets(id) ON DELETE SET NULL,
-        assigned_agent_role TEXT,
-        assigned_agent_ids TEXT,
-        provider TEXT NOT NULL DEFAULT 'claude',
-        priority TEXT NOT NULL DEFAULT 'medium',
-        labels TEXT,
-        sort_order INTEGER NOT NULL DEFAULT 0,
-        state_changed_at TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
-
-      CREATE INDEX idx_wf_tickets_parent ON workflow_tickets(parent_id);
-      CREATE INDEX idx_wf_tickets_state ON workflow_tickets(state);
-      CREATE INDEX idx_wf_tickets_track ON workflow_tickets(track_id);
-      CREATE INDEX idx_wf_tickets_type_state ON workflow_tickets(type, state);
-
-      CREATE TABLE workflow_transitions (
-        id TEXT PRIMARY KEY,
-        ticket_id TEXT NOT NULL REFERENCES workflow_tickets(id) ON DELETE CASCADE,
-        from_state TEXT NOT NULL,
-        to_state TEXT NOT NULL,
-        actor_type TEXT NOT NULL,
-        actor_id TEXT,
-        session_id TEXT,
-        comment TEXT,
-        data TEXT,
-        created_at TEXT NOT NULL
-      );
-
-      CREATE INDEX idx_wf_transitions_ticket ON workflow_transitions(ticket_id);
-
-      CREATE TABLE ticket_dependencies (
-        id TEXT PRIMARY KEY,
-        ticket_id TEXT NOT NULL REFERENCES workflow_tickets(id) ON DELETE CASCADE,
-        depends_on_id TEXT NOT NULL REFERENCES workflow_tickets(id) ON DELETE CASCADE,
-        created_at TEXT NOT NULL,
-        resolved_at TEXT
-      );
-
-      CREATE INDEX idx_ticket_deps_ticket ON ticket_dependencies(ticket_id);
-      CREATE INDEX idx_ticket_deps_depends ON ticket_dependencies(depends_on_id);
-    `);
-  } catch {
-    // Tables already exist — safe to ignore
-  }
-
-  // Migration: add execution_session_id column to workflow_tickets
-  try {
-    db.exec(`ALTER TABLE workflow_tickets ADD COLUMN execution_session_id TEXT;`);
-  } catch {
-    // Column already exists — safe to ignore
-  }
-
   // Migration: create discussion tables
   try {
     db.exec(`
@@ -437,112 +371,6 @@ function runMigrations(db: Database.Database): void {
   // Migration: backfill label='system' for existing system tracks (names starting with _)
   db.exec(`UPDATE tracks SET label = 'system' WHERE name LIKE '\\_%' ESCAPE '\\' AND label IS NULL;`);
 
-  // Migration: create workflow_templates table
-  try {
-    db.exec(`
-      CREATE TABLE workflow_templates (
-        row_id TEXT PRIMARY KEY,
-        id TEXT NOT NULL,
-        version INTEGER NOT NULL DEFAULT 1,
-        name TEXT NOT NULL,
-        description TEXT NOT NULL DEFAULT '',
-        ticket_type TEXT NOT NULL CHECK(ticket_type IN ('epic', 'task')),
-        stage_definitions TEXT NOT NULL,
-        prompt_overrides TEXT,
-        tags TEXT,
-        match_criteria TEXT,
-        usage_count INTEGER NOT NULL DEFAULT 0,
-        avg_rating REAL,
-        parent_template_id TEXT,
-        is_latest BOOLEAN NOT NULL DEFAULT true,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        created_by TEXT NOT NULL DEFAULT 'system',
-        UNIQUE(id, version)
-      );
-
-      CREATE INDEX idx_wf_templates_id ON workflow_templates(id);
-      CREATE INDEX idx_wf_templates_tags ON workflow_templates(tags);
-      CREATE INDEX idx_wf_templates_ticket_type ON workflow_templates(ticket_type);
-    `);
-  } catch {
-    // Table already exists — safe to ignore
-  }
-
-  // Migration: create partial index for latest templates (needs separate try-catch)
-  try {
-    db.exec(`CREATE INDEX idx_wf_templates_latest ON workflow_templates(id, is_latest) WHERE is_latest = true;`);
-  } catch {
-    // Index already exists — safe to ignore
-  }
-
-  // Migration: create workflow_agent_roles table
-  try {
-    db.exec(`
-      CREATE TABLE workflow_agent_roles (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        description TEXT NOT NULL DEFAULT '',
-        prompt_block TEXT NOT NULL,
-        tools_allowed TEXT,
-        capability_tier TEXT NOT NULL DEFAULT 'advisory' CHECK(capability_tier IN ('advisory', 'code-modification', 'infrastructure')),
-        created_by_template_row_id TEXT,
-        reusable BOOLEAN NOT NULL DEFAULT true,
-        usage_count INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
-
-      CREATE INDEX idx_wf_agent_roles_tier ON workflow_agent_roles(capability_tier);
-    `);
-  } catch {
-    // Table already exists — safe to ignore
-  }
-
-  // Migration: create partial index for reusable agent roles
-  try {
-    db.exec(`CREATE INDEX idx_wf_agent_roles_reusable ON workflow_agent_roles(reusable) WHERE reusable = true;`);
-  } catch {
-    // Index already exists — safe to ignore
-  }
-
-  // Migration: create workflow_reviews table
-  try {
-    db.exec(`
-      CREATE TABLE workflow_reviews (
-        id TEXT PRIMARY KEY,
-        template_row_id TEXT NOT NULL,
-        epic_id TEXT NOT NULL REFERENCES workflow_tickets(id),
-        structured_findings TEXT NOT NULL,
-        suggested_changes TEXT,
-        per_state_timing TEXT,
-        human_approved BOOLEAN,
-        applied_as_version INTEGER,
-        created_at TEXT NOT NULL,
-        reviewed_at TEXT
-      );
-
-      CREATE INDEX idx_wf_reviews_template ON workflow_reviews(template_row_id);
-      CREATE INDEX idx_wf_reviews_epic ON workflow_reviews(epic_id);
-    `);
-  } catch {
-    // Table already exists — safe to ignore
-  }
-
-  // Migration: add workflow_template_row_id column to workflow_tickets
-  try {
-    db.exec(`ALTER TABLE workflow_tickets ADD COLUMN workflow_template_row_id TEXT;`);
-  } catch {
-    // Column already exists — safe to ignore
-  }
-
-  // Migration: add workflow_template_version column to workflow_tickets
-  try {
-    db.exec(`ALTER TABLE workflow_tickets ADD COLUMN workflow_template_version INTEGER;`);
-  } catch {
-    // Column already exists — safe to ignore
-  }
-
   // Migration: add matrix_room_id column to tracks
   try {
     db.exec(`ALTER TABLE tracks ADD COLUMN matrix_room_id TEXT;`);
@@ -597,42 +425,6 @@ function runMigrations(db: Database.Database): void {
 
   // Migration: enable worktree mode on all existing tracks
   db.exec(`UPDATE tracks SET worktree_mode = 1 WHERE worktree_mode = 0;`);
-
-  // Migration: rename workflow_templates table to workflow_playbooks
-  try {
-    db.exec(`ALTER TABLE workflow_templates RENAME TO workflow_playbooks;`);
-  } catch {
-    // Table already renamed — safe to ignore
-  }
-
-  // Migration: recreate indexes with new names after table rename
-  try {
-    db.exec(`DROP INDEX IF EXISTS idx_wf_templates_id;`);
-    db.exec(`CREATE INDEX idx_wf_playbooks_id ON workflow_playbooks(id);`);
-  } catch {
-    // Index already exists — safe to ignore
-  }
-
-  try {
-    db.exec(`DROP INDEX IF EXISTS idx_wf_templates_tags;`);
-    db.exec(`CREATE INDEX idx_wf_playbooks_tags ON workflow_playbooks(tags);`);
-  } catch {
-    // Index already exists — safe to ignore
-  }
-
-  try {
-    db.exec(`DROP INDEX IF EXISTS idx_wf_templates_ticket_type;`);
-    db.exec(`CREATE INDEX idx_wf_playbooks_ticket_type ON workflow_playbooks(ticket_type);`);
-  } catch {
-    // Index already exists — safe to ignore
-  }
-
-  try {
-    db.exec(`DROP INDEX IF EXISTS idx_wf_templates_latest;`);
-    db.exec(`CREATE INDEX idx_wf_playbooks_latest ON workflow_playbooks(id, is_latest) WHERE is_latest = true;`);
-  } catch {
-    // Index already exists — safe to ignore
-  }
 
   // Migration: create global repos table
   try {
@@ -1011,6 +803,18 @@ function runMigrations(db: Database.Database): void {
   // Rename the issue-drafting system track (formerly "Linear Tickets" / "Issues").
   db.exec(`UPDATE tracks SET name = '_Issue Tracking'
     WHERE id = (SELECT value FROM settings WHERE key = 'linear_ticket_track_id') AND name IN ('Linear Tickets', 'Issues');`);
+
+  // Migration: the workflow (epics/playbooks) feature was removed — drop its data.
+  db.exec(`
+    DROP TABLE IF EXISTS workflow_reviews;
+    DROP TABLE IF EXISTS ticket_dependencies;
+    DROP TABLE IF EXISTS workflow_transitions;
+    DROP TABLE IF EXISTS workflow_tickets;
+    DROP TABLE IF EXISTS workflow_playbooks;
+    DROP TABLE IF EXISTS workflow_templates;
+    DROP TABLE IF EXISTS workflow_agent_roles;
+    DELETE FROM settings WHERE key = 'usage_pacing';
+  `);
 
   // Seed default repo_root setting
   db.exec(`INSERT OR IGNORE INTO settings (key, value) VALUES ('repo_root', '/repos');`);

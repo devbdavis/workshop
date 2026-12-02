@@ -10,8 +10,6 @@ import { SessionOverview } from './session-overview/SessionOverview';
 import { Settings } from './settings/Settings';
 import { KanbanBoard } from './kanban/KanbanBoard';
 import { ScheduledTasksPage } from './scheduled-tasks/ScheduledTasksPage';
-import { WorkflowPage } from './workflow/WorkflowPage';
-import { EpicDetail } from './workflow/EpicDetail';
 import { DiscussionsPage } from './discussions/DiscussionsPage';
 import { NotificationsPage } from './notifications/NotificationsPage';
 import { PrReviewsPage } from './pr-reviews/PrReviewsPage';
@@ -84,8 +82,6 @@ export function App() {
                   <Route path="/settings/:tab" element={<Settings />} />
                   <Route path="/kanban" element={<KanbanBoard />} />
                   <Route path="/scheduled-tasks" element={<ScheduledTasksPage />} />
-                  <Route path="/workflow" element={<WorkflowPage />} />
-                  <Route path="/workflow/:id" element={<EpicDetail />} />
                   <Route path="/notifications" element={<NotificationsPage />} />
                   <Route path="/pr-reviews" element={<PrReviewsPage />} />
                   <Route path="/history" element={<SessionHistoryPage />} />

@@ -17,8 +17,6 @@ import { registerTodoTools } from './todo-tools.js';
 import { registerPluginTools } from './plugin-tools.js';
 import { registerVaultTools } from './vault-tools.js';
 import { registerScheduledTaskTools } from './scheduled-task-tools.js';
-import { registerWorkflowTools } from './workflow-tools.js';
-import { registerPlaybookTools } from './workflow-playbook-tools.js';
 import { registerDiscussionTools } from './discussion-tools.js';
 import { registerPrReviewTools } from './pr-review-tools.js';
 
@@ -379,14 +377,6 @@ registerVaultTools(server, api);
 // --- Scheduled Task & Automation Tools ---
 
 registerScheduledTaskTools(server, api);
-
-// --- Workflow Tools ---
-
-registerWorkflowTools(server, api);
-
-// --- Workflow Playbook Tools ---
-
-registerPlaybookTools(server, api);
 
 // --- Discussion Tools ---
 

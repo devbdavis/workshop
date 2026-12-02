@@ -20,7 +20,7 @@ New here? The [Setup Guide](docs/setup-guide.md) gets all the external pieces wi
 
 A local-first project command center for managing parallel work tracks with AI-assisted terminal sessions.
 
-Workshop lets you organize development work into **tracks** — each with linked repos, terminal sessions, AI-generated summaries, and a workflow issue pipeline. It provides a web UI for managing everything from a single dashboard, and an MCP server so Claude Code can interact with your tracks programmatically.
+Workshop lets you organize development work into **tracks** — each with linked repos, terminal sessions, and AI-generated summaries. It provides a web UI for managing everything from a single dashboard, and an MCP server so Claude Code can interact with your tracks programmatically.
 
 ## Prerequisites
 
@@ -137,7 +137,7 @@ UI (React 19) --> Application --> Domain --> Foundation
 | Foundation | `src/foundation/` | Shared types, branded IDs, config |
 | Domain | `src/domain/` | Business entities and repository interfaces |
 | Infrastructure | `src/infrastructure/` | Adapters: SQLite persistence, git, tmux terminals, MCP |
-| Application | `src/application/` | Use cases, orchestration, workflow engine |
+| Application | `src/application/` | Use cases, orchestration |
 | Server | `src/server/` | Express HTTP + WebSocket server |
 | UI | `src/ui/` | React frontend with Vite |
 
@@ -153,7 +153,7 @@ UI (React 19) --> Application --> Domain --> Foundation
 
 ## MCP Server
 
-Workshop exposes its API as an MCP server, allowing Claude Code to interact with tracks, sessions, todos, and the workflow system programmatically.
+Workshop exposes its API as an MCP server, allowing Claude Code to interact with tracks, sessions, and todos programmatically.
 
 ### Setup
 
@@ -214,36 +214,27 @@ See `src/mcp/server.ts` for the complete list.
 
 ## Claude Code Skills
 
-Workshop includes [Claude Code skills](https://docs.anthropic.com/en/docs/claude-code/skills) for server management, MCP interaction, and workflow execution. Symlink the whole set:
+Workshop includes [Claude Code skills](https://docs.anthropic.com/en/docs/claude-code/skills) for server management, and MCP interaction. Symlink the whole set:
 
 ```bash
 ln -s "$(pwd)/skills/workshop-server"   ~/.claude/skills/workshop-server
 ln -s "$(pwd)/skills/workshop-mcp"      ~/.claude/skills/workshop-mcp
-ln -s "$(pwd)/skills/workshop-executor" ~/.claude/skills/workshop-executor
-ln -s "$(pwd)/skills/workflow-select"   ~/.claude/skills/workflow-select
-ln -s "$(pwd)/skills/workflow-review"   ~/.claude/skills/workflow-review
 ```
 
 | Skill | Purpose |
 |---|---|
 | `workshop-server` | Start, stop, restart, and check the Workshop production server |
 | `workshop-mcp` | Interact with Workshop MCP tools (tracks, todos, sessions) from Claude Code |
-| `workshop-executor` | Execute an approved implementation plan — delegates to team agents and reports back |
-| `workflow-select` | Select or design a playbook for a new workflow epic |
-| `workflow-review` | Post-implementation review: evaluates outcome and feeds learnings back into the playbook |
 
 After symlinking, Claude Code will automatically discover and use these skills when relevant.
 
 ## Key Concepts
 
 ### Tracks
-A track represents a parallel work stream — a project, feature, or investigation. Each track has linked repos, terminal sessions, context, summaries, and workflow issues.
+A track represents a parallel work stream — a project, feature, or investigation. Each track has linked repos, terminal sessions, context, and summaries.
 
 ### Sessions
 Terminal sessions are tmux-backed, with optional Claude Code or Codex CLI integration. Sessions survive server restarts. The system auto-composes a context-rich system prompt for each new AI session from the track's context, vault memory, and latest summary.
-
-### Workflow Issues
-A full lifecycle pipeline for work items: idea -> triage -> spec review -> planning -> critique -> plan review -> task splitting -> parallel implementation -> code review -> integration review -> final review -> merge. Includes human review gates and inter-task dependency tracking.
 
 ### Vault Memory
 Each track can have persistent Obsidian-compatible markdown notes (decisions, learnings, progress) stored at `$WORKSHOP_VAULT_ROOT/Workshop/{track-slug}/`. These are automatically injected into session system prompts.

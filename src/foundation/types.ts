@@ -9,8 +9,6 @@ export type TemplateId = string & { readonly __brand: 'TemplateId' };
 export type TodoId = string & { readonly __brand: 'TodoId' };
 export type AgentId = string & { readonly __brand: 'AgentId' };
 export type ScheduledTaskId = string & { readonly __brand: 'ScheduledTaskId' };
-export type WorkflowIssueId = string & { readonly __brand: 'WorkflowIssueId' };
-export type WorkflowTransitionId = string & { readonly __brand: 'WorkflowTransitionId' };
 export type UserId = string & { readonly __brand: 'UserId' };
 
 // User profile — lightweight identity for a shared Workshop server. NOT a security
@@ -474,90 +472,6 @@ export interface ScheduledTaskRun {
   startedAt: string;
   completedAt?: string;
 }
-
-// Workflow Issue
-export type WorkflowIssueType = 'epic' | 'task';
-
-// Dynamic workflow types — all validation is runtime via Zod schemas
-export type WorkflowState = string;
-export type AgentRoleId = string;
-
-/** Structured data from the execution pipeline */
-export interface ExecutionData {
-  prUrls?: string[];
-  ciStatus?: 'pending' | 'passed' | 'failed';
-  agentProgress?: Array<{
-    role: string;
-    status: 'running' | 'completed' | 'failed';
-    completedAt?: string;
-    summary?: string;
-  }>;
-  implementationSummary?: string;
-  deviations?: string;
-}
-
-export interface WorkflowIssue {
-  id: WorkflowIssueId;
-  type: WorkflowIssueType;
-  title: string;
-  description: string;
-  state: WorkflowState;
-  stateData?: Record<string, unknown>;
-
-  // Hierarchy
-  parentId?: WorkflowIssueId;
-  childIds?: WorkflowIssueId[];
-
-  // Relationships
-  trackId?: TrackId;
-  externalIssueId?: IssueId;
-  executionSessionId?: SessionId;
-
-  // Assignment — now string-based for dynamic roles
-  assignedAgentRole?: string | null;
-  assignedAgentIds?: AgentId[];
-  provider: SessionProvider;
-
-  // Metadata
-  priority: 'low' | 'medium' | 'high' | 'critical';
-  labels?: string[];
-  sortOrder: number;
-
-  // Dynamic playbook binding
-  playbookRowId?: string;
-  playbookVersion?: number;
-
-  // Audit
-  stateChangedAt: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/** Actor who triggered a state transition */
-export type TransitionActor =
-  | { type: 'agent'; agentId?: string; sessionId?: string }
-  | { type: 'human'; userId?: string }
-  | { type: 'system'; reason: string };
-
-export interface WorkflowTransition {
-  id: WorkflowTransitionId;
-  issueId: WorkflowIssueId;
-  fromState: WorkflowState;
-  toState: WorkflowState;
-  actor: TransitionActor;
-  comment?: string;
-  data?: Record<string, unknown>;
-  createdAt: string;
-}
-
-export interface IssueDependency {
-  id: string;
-  issueId: WorkflowIssueId;
-  dependsOnId: WorkflowIssueId;
-  createdAt: string;
-  resolvedAt?: string;
-}
-
 
 // Agent
 export type AgentSource = 'global' | 'project' | 'workshop';

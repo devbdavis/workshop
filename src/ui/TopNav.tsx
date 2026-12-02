@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, useMatch } from 'react-router-dom';
 import { useProfile } from './hooks/useProfile';
 import { useIsMobile } from './use-is-mobile';
@@ -25,7 +25,6 @@ function mobileLinkClass(s: { isActive: boolean }): string {
 export const navItems = [
   { to: '/kanban', label: 'Kanban', end: false },
 { to: '/scheduled-tasks', label: 'Schedules', end: false },
-  { to: '/workflow', label: 'Workflow', end: false },
   { to: '/pr-reviews', label: 'PR Reviews', end: false },
   { to: '/discussions', label: 'Discussions', end: false },
   { to: '/history', label: 'History', end: false },
@@ -39,8 +38,7 @@ export function TopNav() {
   const { unread } = useSessionAlerts();
   const [menuOpen, setMenuOpen] = useState(false);
   const navRef = useRef<HTMLElement>(null);
-  const [pendingCount, setPendingCount] = useState(0);
-  const alertCount = pendingCount + unread.length;
+  const alertCount = unread.length;
   const [lastTrack, setLastTrack] = useState<LastTrack | null>(() => {
     try {
       const raw = localStorage.getItem(LAST_TRACK_KEY);
@@ -49,26 +47,6 @@ export function TopNav() {
       return null;
     }
   });
-
-  const loadCount = useCallback(async () => {
-    try {
-      const wfRes = await fetch('/api/workflow/issues');
-      if (wfRes.ok) {
-        const issues = await wfRes.json();
-        // Dynamic: use template-enriched stateData, fallback to legacy state names
-        const legacyHumanStates = new Set(['spec-review', 'plan-review', 'final-review', 'needs-input', 'code-review']);
-        const count = issues.filter((t: { state: string; stateData?: Record<string, unknown> }) => {
-          if (t.stateData?.currentStateHumanGate === true) return true;
-          return legacyHumanStates.has(t.state);
-        }).length;
-        setPendingCount(count);
-      }
-    } catch { /* ignore */ }
-  }, []);
-
-  useEffect(() => {
-    loadCount();
-  }, [loadCount]);
 
   // Persist last-visited track so the Back button survives navigation away
   useEffect(() => {
@@ -84,19 +62,6 @@ export function TopNav() {
       })
       .catch(() => { /* non-fatal */ });
   }, [trackMatch?.params.trackId]);
-
-  // WebSocket for real-time count updates
-  useEffect(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws/events`);
-    ws.onmessage = (evt) => {
-      try {
-        const event = JSON.parse(evt.data);
-        if (event.type?.startsWith('workflow:')) loadCount();
-      } catch { /* ignore */ }
-    };
-    return () => ws.close();
-  }, [loadCount]);
 
   // Close the mobile menu on outside tap or Escape
   useEffect(() => {

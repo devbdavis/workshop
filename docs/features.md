@@ -40,37 +40,9 @@ Each session is a tmux process managed by the server, with a browser terminal at
 
 ---
 
-## Workflow Issue Pipeline
-
-A managed lifecycle system for taking work items from raw idea through implementation to merge. Lifecycle behavior is defined by **playbooks** — swappable, runtime-validated state machine definitions.
-
-- **Epics** — Top-level work items traversing the full lifecycle (triage → spec → planning → critique → splitting → implementation → integration review → merge)
-- **Tasks** — Implementation units, children of epics, with a simpler lifecycle (blocked → ready → in-progress → code-review → done)
-- **Playbooks** — JSON state machine definitions validated at runtime via Zod. States carry semantic roles (`entry | processing | human-gate | waiting | terminal | error`). Adding a new lifecycle variant means writing a new playbook, not changing code
-- **Dynamic agent roles** — Each processing state specifies an agent role and a parallelism count. The engine dispatches N background sessions for parallel stages (e.g., 3 planners, 2 adversarial critics)
-- **Human review gates** — States with the `human-gate` role block until a human explicitly approves or rejects via the UI. Three default gates: spec review, plan review, final review
-- **Dependency tracking** — Tasks can declare `blocked-by` relationships. A blocked task automatically transitions to `ready` when all its dependencies reach `done`
-- **Automatic parent advancement** — When all child tasks of an epic complete, the epic advances to the integration review phase automatically
-- **Prompt composition** — The engine assembles execution prompts from issue content, playbook instructions, track context, vault memory, and prior execution data
-- **Workflow builder (skill chains)** — Playbooks tab → "New workflow" builds an ordered list of steps (prompts, typically slash-skills like `/review-app`, `/egm-draft`, `/egm-review`)
-  - Each step runs as its own agent session; the agent hands off to the next step and passes a summary along (`previousStep`)
-  - Optionally pause for approval after any step; a final review gate always waits for you
-  - Todos can be dispatched straight into a workflow from the Dispatch ▾ menu ("Run workflow"); the todo moves to review when the workflow finishes; tick **Autonomous** in that section to run it Dark Factory style (gates auto-pass within the default 40-step / 4h budget, escalating if stuck)
-  - Run it from the playbook's detail panel ("Run"): give a title, what to work on, a track, and optionally run autonomously (skips gates that allow it)
-- **Execution callbacks** — Agents signal completion via a `SubagentStop` webhook. The engine validates the transition and advances state without polling
-- **Startup recovery** — Issues in transient states are re-dispatched on server restart, preventing stuck issues
-- **Audit trail** — Every state transition records actor (human, agent, system), timestamp, and comment
-- **Execution data** — Issues carry a JSON payload for agent output: PR URLs, CI links, review results, diff references
-- **Playbook library** — A collection of playbook templates. Users can browse, compare, and select playbooks for new epics
-- **Playbook proposal flow** — Agents can propose a playbook for a new epic; the human approves before execution begins
-- **State diagram** — The UI renders the playbook DAG as a visual flow graph (`@xyflow/react`)
-- **Transition timeline** — Visual history of all state changes with timestamps and actors
-
----
-
 ## Kanban Board (Todos)
 
-A lightweight task board for work that doesn't need the full workflow pipeline.
+A lightweight task board.
 
 - **Global board** — All todos across all tracks in a single Kanban view
 - **Per-track todos** — Todos can be scoped to a specific track
@@ -145,7 +117,7 @@ Long-term, human-readable memory for each track, stored as Obsidian-compatible m
 
 Event-driven rules that trigger agent actions.
 
-- **Trigger types** — `schedule` (cron), `git-change` (branch change in linked repo), `issue-status-change` (workflow state), `session-end`, `manual`
+- **Trigger types** — `schedule` (cron), `git-change` (branch change in linked repo), `session-end`, `manual`
 - **Action types** — `regenerate-summary`, `run-agent-prompt` (dispatch a background session), `sync-issues` (refresh external issue status)
 - **Per-track rules** — Rules are scoped to a specific track
 - **Run logging** — Every rule execution is recorded with status and output
@@ -156,7 +128,7 @@ Event-driven rules that trigger agent actions.
 
 Workshop exposes its full API via MCP, allowing Claude Code sessions to interact with all Workshop subsystems programmatically.
 
-- **90+ tools** — Covers tracks, sessions, todos, workflow issues, playbooks, scheduled tasks, discussions, vault, repos, summaries, and automation
+- **90+ tools** — Covers tracks, sessions, todos, scheduled tasks, discussions, vault, repos, summaries, and automation
 - **Auth token support** — Optional token-based authentication
 - **Runs as child process** — Spawned by Claude Code via MCP config; communicates over stdin/stdout
 - **Nix wrapper** — `scripts/mcp-server.sh` resolves the repo root via `BASH_SOURCE`, ensuring correct operation regardless of Claude Code's working directory
@@ -166,14 +138,13 @@ Workshop exposes its full API via MCP, allowing Claude Code sessions to interact
 
 ## Agent Library
 
-Reusable agent definitions that can be assigned to workflow roles or sessions.
+Reusable agent definitions that can be assigned to sessions.
 
 - **Sources** — `global` (from `~/.claude/agents/`), `project` (committed to git), `workshop` (bundled templates)
 - **Fields** — System prompt, allowed tools, max agentic turns, provider
 - **Template sync** — Bundled workshop agents can be synced from templates; the UI shows a diff when the local version has drifted from the template
 - **Filesystem scanning** — `~/.claude/agents/` is scanned automatically; new files appear without restarting
 - **Improvement flow** — "Improve Agent" button invokes the `/improve-agent` skill in a new session, passing the current agent definition for AI-assisted refinement
-- **Role assignment** — Agents are assigned to playbook roles per epic
 
 ---
 
@@ -181,7 +152,7 @@ Reusable agent definitions that can be assigned to workflow roles or sessions.
 
 Reusable Claude Code skills managed alongside the codebase.
 
-- **Bundled skills** — Workshop ships with 5 skills: `workshop-server`, `workshop-mcp`, `workshop-executor`, `workflow-select`, `workflow-review`
+- **Bundled skills** — Workshop ships with 2 skills: `workshop-server`, `workshop-mcp`
 - **Symlink installation** — Skills are symlinked from `skills/` to `~/.claude/skills/`
 - **Template sync** — Same drift-detection mechanism as agents: local vs. template diff is visible in the UI
 - **Filesystem scanning** — `~/.claude/skills/` is scanned for installed skills
@@ -233,7 +204,7 @@ A visual representation of session activity above the terminal panel.
 
 ## Notifications
 
-- **Real-time event log** — All server-side events (session state changes, summary regenerations, workflow transitions, discussion messages) are surfaced in a notification feed
+- **Real-time event log** — All server-side events (session state changes, summary regenerations, discussion messages) are surfaced in a notification feed
 - **WebSocket delivery** — Events arrive via the `/ws/events` channel without polling
 - **Persistent log** — Recent events are stored and browsable even after page navigation
 

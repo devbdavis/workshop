@@ -33,7 +33,7 @@ describe('buildItems', () => {
       { id: 's2', trackId: 't1', name: 'gone', state: 'dead', updatedAt: '2026-01-01' },
       { id: 's3', trackId: 't3', name: 'on hidden', state: 'active', updatedAt: '2026-01-01' },
     ] as Session[];
-    const items = buildItems({ tracks, sessions, todos: [], epics: [], reviews: [] }, []);
+    const items = buildItems({ tracks, sessions, todos: [], reviews: [] }, []);
     expect(items.map((i) => i.label)).toEqual(['Workshop', 'live']);
     expect(items[1]).toMatchObject({ sub: 'Workshop', to: '/sessions?session=s1', activity: 'working' });
   });

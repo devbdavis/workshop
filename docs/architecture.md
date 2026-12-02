@@ -34,7 +34,7 @@ Workshop uses a strict layered architecture with forward-only dependencies:
 | Foundation | `src/foundation/` | Shared types, branded IDs, constants |
 | Domain | `src/domain/` | Entity definitions, repository interfaces |
 | Infrastructure | `src/infrastructure/` | SQLite, git, tmux, vault, MCP adapters |
-| Application | `src/application/` | Use cases, workflow engine, schedulers |
+| Application | `src/application/` | Use cases, schedulers |
 | Server | `src/server/` | Express REST API, WebSocket bridge |
 | MCP | `src/mcp/` | Model Context Protocol server |
 | UI | `src/ui/` | React frontend |
@@ -67,20 +67,9 @@ Key fields:
 - `worktreeRoot` — per-session git worktree root (when worktree mode is active)
 - `isBackground` — if true, the session runs without a UI terminal; used for dispatched agent work
 
-### WorkflowIssue
-
-A managed work item traversing a lifecycle pipeline defined by a **playbook** (see Workflow Engine below).
-
-Key fields:
-- `type` — `epic | task`
-- `state` — current lifecycle state (defined by the playbook)
-- `parentId` — tasks are children of epics
-- `assignedAgent` — which agent role is currently handling this issue
-- `executionData` — JSON blob for agent output: PR URLs, CI links, review results
-
 ### Todo
 
-A lightweight Kanban item for work that doesn't need the full workflow pipeline.
+A lightweight Kanban item.
 
 States: `backlog → ready → in-progress → review → done`
 
@@ -142,7 +131,6 @@ Every terminal session is a **tmux session** with a deterministic name derived f
 3. **Settings injection** — A `settings.json` is written alongside the launch script. For Claude sessions it contains:
    - `dangerouslySkipPermissions: true` — bypasses workspace trust dialogs
    - `SessionStart` / `SessionEnd` hooks for `--resume` tracking
-   - `SubagentStop` hook for workflow execution callbacks
    - `mcpServers` block (when MCP is configured for the track)
 4. **WebSocket bridge** — The frontend connects via WebSocket at `/ws/terminal/:sessionId`. The server spawns `node-pty` with `tmux attach-session -t <name>`, giving the browser a live PTY.
 5. **Suspension** — On server shutdown, active sessions are marked `suspended`. On restart, `resumeSuspendedSessions()` finds them and marks them active again (the tmux session is still running).
@@ -179,11 +167,6 @@ Key tables and their purpose:
 | `automation_rules` | Event → action rules |
 | `automation_runs` | Execution log |
 | `prompt_templates` | Reusable prompts |
-| `workflow_tickets` | Managed lifecycle issues (epics + tasks) |
-| `workflow_transitions` | Transition audit log |
-| `workflow_dependencies` | Task → task blocking relationships |
-| `workflow_playbooks` | Playbook definitions (stored JSON) |
-| `workflow_agent_roles` | Agent → role mappings per playbook |
 | `discussion_teams` / `discussion_members` | Multi-agent teams |
 | `discussions` | Discussion threads |
 | `discussion_messages` | Thread messages |
@@ -243,40 +226,6 @@ Provider-specific adapters translate Workshop session settings into the config f
 
 ## Application Layer
 
-### Workflow Engine
-
-**Files**: `src/application/workflow/`
-
-The workflow engine is **playbook-driven**: instead of a hardcoded state machine, the valid states, transitions, and agent roles for any epic or task are defined by a playbook — a JSON document validated against a Zod schema at runtime.
-
-A playbook defines:
-- `states[]` — each with a semantic role: `entry | processing | human-gate | waiting | terminal | error`
-- `transitions[]` — valid `from → to` pairs with optional guard conditions
-- `agentRoles[]` — which agent handles each processing state, and how many run in parallel
-- `humanGates[]` — states that block until a human explicitly approves or rejects
-
-**Engine responsibilities** (`engine.ts`):
-1. Validate transitions against the playbook definition
-2. Resolve dependency blocking (a task in `blocked` state can only move to `ready` when all its dependencies are `done`)
-3. Dispatch agents for processing states via `execution-dispatcher.ts`
-4. Fire `SubagentStop` webhook callbacks when agents complete (allowing the engine to advance state automatically)
-5. Detect parent epic transitions (when all child tasks are `done`, advance the epic to the integration phase)
-
-**Prompt composition** (`prompt-composer.ts`):
-Builds the execution prompt sent to an agent. Composes from:
-- The issue's title, description, and acceptance criteria
-- The playbook's instructions for this state
-- The track's context (repos, branches, linked issues)
-- Vault memory for the track
-- The assigned agent's system prompt
-- Any previous execution data (PR URLs, review results)
-
-**Startup recovery** (`startup-recovery.ts`):
-On server start, finds issues in transient states (`triaging`, `planning`, etc.) and re-dispatches them. Prevents issues from getting stuck when the server restarts mid-execution.
-
-**Graph validator** (`graph-validator.ts`):
-Before saving a new playbook, validates that its state graph is a valid DAG with reachable terminal states and no unreachable nodes.
-
 ### Scheduling
 
 **Files**: `src/application/scheduler/`
@@ -311,7 +260,6 @@ The automation engine maps **events** to **actions** via user-defined rules stor
 **Trigger types**:
 - `schedule` — cron expression
 - `git-change` — branch change detected in a linked repo
-- `issue-status-change` — workflow issue transitions to a specific state
 - `session-end` — a terminal session ends
 - `manual` — triggered on-demand via API
 
@@ -356,9 +304,6 @@ An Express server exposing ~60 routes across route modules:
 |---|---|---|
 | `api.ts` | `/api` | Track CRUD, session lifecycle, summaries |
 | `todo-routes.ts` | `/api/todos` | Kanban CRUD, dispatch |
-| `workflow-routes.ts` | `/api/workflow` | Issue lifecycle, transitions, approvals |
-| `workflow-playbook-routes.ts` | `/api/workflow/playbooks` | Playbook library |
-| `workflow-proposal-routes.ts` | `/api/workflow/proposals` | Playbook proposal approval |
 | `scheduled-task-routes.ts` | `/api/scheduled-tasks` | Task CRUD, cron management |
 | `discussion-routes.ts` | `/api/discussions` | Discussion lifecycle, voting |
 | `agent-routes.ts` | `/api/agents` | Agent library, template sync |
@@ -366,7 +311,7 @@ An Express server exposing ~60 routes across route modules:
 | `repo-routes.ts` | `/api/repos` | Global repo registry |
 | `mcp-config-routes.ts` | `/api/mcp-configs` | MCP server configuration |
 | `vault-routes.ts` | `/api/vault` | Vault file operations |
-| `execution-hook-routes.ts` | `/api/hooks` | Workflow execution callbacks |
+| `execution-hook-routes.ts` | `/api/hooks` | Session lifecycle callbacks |
 | `auth-routes.ts` | `/api/auth` | Token validation |
 
 ### WebSocket
@@ -379,7 +324,6 @@ Two WebSocket channels:
 
 **Events channel** (`/ws/events`): Broadcasts real-time events to all connected UI clients:
 - `track:updated`, `session:updated`, `session:activity`
-- `workflow:transitioned`, `workflow:approved`, `workflow:rejected`
 - `todo:updated`, `summary:generated`
 - `discussion:message`, `discussion:consensus`
 - `notification` — generic notifications
@@ -403,15 +347,13 @@ The MCP server starts its own HTTP client pointed at the Workshop REST API. All 
 | Tracks | `workshop_list_tracks`, `workshop_get_track`, `workshop_create_track`, `workshop_set_context` |
 | Sessions | `workshop_list_sessions`, `workshop_create_session` |
 | Todos | `workshop_list_todos`, `workshop_create_todo`, `workshop_update_todo`, `workshop_dispatch_todo` |
-| Workflow | `workshop_list_workflow_issues`, `workshop_create_epic`, `workshop_transition_issue`, `workshop_approve_issue` |
-| Playbooks | `workshop_list_playbooks`, `workshop_propose_playbook`, `workshop_approve_playbook_assignment` |
 | Scheduled tasks | `workshop_list_scheduled_tasks`, `workshop_create_scheduled_task`, `workshop_trigger_scheduled_task` |
 | Discussions | `workshop_discussion_create`, `workshop_discussion_post`, `workshop_discussion_vote` |
 | Vault | `workshop_vault_read`, `workshop_vault_write`, `workshop_vault_append`, `workshop_vault_list` |
 | Repos | `workshop_list_repos`, `workshop_add_repo` |
 | Summary | `workshop_get_summary`, `workshop_refresh_summary` |
 
-The MCP server is used by Jeeves (the ship AI) and by background agents dispatched for workflow execution, scheduled tasks, and todo dispatch.
+The MCP server is used by Jeeves (the ship AI) and by background agents dispatched for scheduled tasks, and todo dispatch.
 
 ---
 
@@ -428,7 +370,6 @@ React 19 with Vite, Tailwind CSS v4, and TypeScript strict mode throughout.
 | Dashboard | `/` | Track grid overview |
 | Track View | `/tracks/:id` | Track workspace |
 | Kanban | `/kanban` | Global todo board |
-| Workflow | `/workflow` | Issue pipeline |
 | Discussions | `/discussions` | Multi-agent deliberation |
 | Scheduled Tasks | `/scheduled` | Task scheduler |
 | Notifications | `/notifications` | Real-time event log |
@@ -449,35 +390,6 @@ The **Office strip** (`TrackOfficeStrip.tsx`) renders a row of character sprites
 ### Real-Time Updates
 
 The UI subscribes to the WebSocket events channel on mount. A custom React hook distributes events to relevant component state. Components that depend on a specific entity type subscribe to the relevant event and refetch from the API when triggered. This avoids complex state synchronization — the API is the source of truth.
-
----
-
-## Data Flow: Creating and Executing a Workflow Epic
-
-This end-to-end example illustrates how the subsystems interact.
-
-```
-User creates epic (UI form)
-  → POST /api/workflow/issues
-  → WorkflowRepository inserts record (state: "idea")
-  → WorkflowEngine detects entry state
-  → ExecutionDispatcher creates background session
-  → TerminalManager spawns tmux session
-  → Claude session starts with composed prompt
-  → Claude completes triage, POSTs to /api/hooks/subagent-stop
-  → WorkflowEngine validates transition "idea → specced"
-  → DependencyResolver confirms no blocking deps
-  → WorkflowRepository records transition
-  → WebSocket broadcasts workflow:transitioned
-  → UI updates issue state
-  → Issue enters "spec-review" (human gate)
-  → UI renders HumanGatePanel
-  → Human clicks Approve
-  → POST /api/workflow/issues/:id/approve
-  → WorkflowEngine transitions to "planning"
-  → ExecutionDispatcher creates 3 parallel planner sessions
-  → ... (continues through lifecycle)
-```
 
 ---
 
