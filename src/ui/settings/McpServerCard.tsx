@@ -6,6 +6,7 @@ export function ServerCard({
   config,
   availableTools,
   installing,
+  status,
   onInstall,
   onEdit,
   onToggle,
@@ -14,6 +15,8 @@ export function ServerCard({
   config: McpServerConfig;
   availableTools: string[];
   installing: boolean;
+  /** Claude's health-check text; undefined while loading, null when not installed in Claude */
+  status: string | null | undefined;
   onInstall: (tools: string[]) => void;
   onEdit: () => void;
   onToggle: () => void;
@@ -48,6 +51,7 @@ export function ServerCard({
             <span className={`text-[10px] px-1.5 py-0.5 rounded ${typeColors[config.transportType] || 'bg-gray-700 text-gray-400'}`}>
               {config.transportType}
             </span>
+            <StatusBadge status={status} />
             {config.source === 'claude-import' && (
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-700 text-gray-400">imported</span>
             )}
@@ -57,6 +61,9 @@ export function ServerCard({
               ? `${config.command || ''} ${(config.args || []).join(' ')}`.trim()
               : config.url || ''}
           </p>
+          {status && !/Connected/.test(status) && (
+            <p className="text-[10px] text-red-400 mt-0.5 break-words">{status}</p>
+          )}
           {config.env && Object.keys(config.env).length > 0 && (
             <p className="text-[10px] text-gray-600 mt-0.5">
               env: {Object.keys(config.env).join(', ')}
@@ -128,4 +135,14 @@ export function InstallResults({ results, onDismiss }: { results: McpInstallResu
       )}
     </div>
   );
+}
+
+function StatusBadge({ status }: { status: string | null | undefined }) {
+  const [label, color] =
+    status === undefined ? ['checking…', 'bg-gray-700 text-gray-400']
+    : status === null ? ['not installed', 'bg-gray-700 text-gray-400']
+    : /Connected/.test(status) ? ['connected', 'bg-green-900/60 text-green-300']
+    : /Failed/.test(status) ? ['failed', 'bg-red-900/60 text-red-300']
+    : ['needs attention', 'bg-amber-900/60 text-amber-300'];
+  return <span title={status ?? undefined} className={`text-[10px] px-1.5 py-0.5 rounded ${color}`}>{label}</span>;
 }

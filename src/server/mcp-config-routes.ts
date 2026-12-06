@@ -24,6 +24,21 @@ export function createMcpConfigRouter(deps: McpConfigRouterDeps): Router {
     res.json({ claude, codex, gemini });
   });
 
+  // Slow: `claude mcp list` health-checks every server, so the UI fetches this separately.
+  router.get('/mcp-configs/status', async (_req, res) => {
+    const claude = adapters.claude;
+    if (!claude.listStatus || !(await claude.isAvailable())) {
+      res.json({});
+      return;
+    }
+    try {
+      res.json(await claude.listStatus());
+    } catch (err) {
+      console.error('Failed to read MCP status from Claude:', err);
+      res.status(500).json({ error: 'Failed to read MCP status from Claude CLI' });
+    }
+  });
+
   // --- List all stored MCP configs ---
 
   router.get('/mcp-configs', (_req, res) => {

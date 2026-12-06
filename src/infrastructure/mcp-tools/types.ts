@@ -11,6 +11,8 @@ export interface McpToolAdapter {
   listServers(): Promise<Partial<McpServerConfig>[]>;
   /** Idempotently install a server config */
   installServer(config: McpServerConfig): Promise<McpInstallResult>;
+  /** Connection status per server name, as the CLI's own health check reports it */
+  listStatus?(): Promise<Record<string, string>>;
   /** Remove a server config by name */
   removeServer(name: string): Promise<McpInstallResult>;
 }
