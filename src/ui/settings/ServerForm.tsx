@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { McpTransportType } from '@foundation/types';
+import type { McpServerConfig, McpTransportType } from '@foundation/types';
 import { parseMcpTemplate } from './mcp-template';
 
 const TRANSPORTS: McpTransportType[] = ['stdio', 'http', 'sse'];
@@ -21,13 +21,15 @@ function parsePairs(text: string, isHeader: boolean): Record<string, string> {
   return out;
 }
 
-export function AddServerForm({ onCancel, onCreated }: { onCancel: () => void; onCreated: () => void }) {
-  const [name, setName] = useState('');
-  const [transportType, setTransportType] = useState<McpTransportType>('stdio');
-  const [command, setCommand] = useState('');
-  const [args, setArgs] = useState('');
-  const [url, setUrl] = useState('');
-  const [pairs, setPairs] = useState('');
+export function ServerForm({ initial, onCancel, onSaved }: { initial?: McpServerConfig; onCancel: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(initial?.name ?? '');
+  const [transportType, setTransportType] = useState<McpTransportType>(initial?.transportType ?? 'stdio');
+  const [command, setCommand] = useState(initial?.command ?? '');
+  const [args, setArgs] = useState((initial?.args ?? []).join('\n'));
+  const [url, setUrl] = useState(initial?.url ?? '');
+  const [pairs, setPairs] = useState(
+    initial?.transportType === 'stdio' ? formatPairs(initial.env, '=') : formatPairs(initial?.headers, ': '),
+  );
   const [showPaste, setShowPaste] = useState(false);
   const [pasted, setPasted] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -61,24 +63,24 @@ export function AddServerForm({ onCancel, onCreated }: { onCancel: () => void; o
     }
     setSubmitting(true);
     setError(null);
-    const hasMap = Object.keys(map).length > 0;
+    // Every field is sent so an edit clears what the other transport left behind.
     const body = isStdio
-      ? { name: name.trim(), transportType, command: command.trim(), args: args.split('\n').map((a) => a.trim()).filter(Boolean), env: hasMap ? map : undefined }
-      : { name: name.trim(), transportType, url: url.trim(), headers: hasMap ? map : undefined };
+      ? { name: name.trim(), transportType, command: command.trim(), args: args.split('\n').map((a) => a.trim()).filter(Boolean), env: map, url: '', headers: {} }
+      : { name: name.trim(), transportType, url: url.trim(), headers: map, command: '', args: [], env: {} };
     try {
-      const res = await fetch('/api/mcp-configs', {
-        method: 'POST',
+      const res = await fetch(initial ? `/api/mcp-configs/${initial.id}` : '/api/mcp-configs', {
+        method: initial ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
       if (!res.ok) {
         const data: { error?: string } = await res.json().catch(() => ({}));
-        setError(data.error ?? `Failed to add server (${res.status})`);
+        setError(data.error ?? `Failed to save server (${res.status})`);
         return;
       }
-      onCreated();
+      onSaved();
     } catch {
-      setError('Failed to add server');
+      setError('Failed to save server');
     } finally {
       setSubmitting(false);
     }
@@ -86,9 +88,13 @@ export function AddServerForm({ onCancel, onCreated }: { onCancel: () => void; o
 
   return (
     <div className="bg-gray-800 border border-gray-700 rounded-lg p-3 space-y-2">
-      <button onClick={() => setShowPaste((s) => !s)} className="text-xs text-blue-400 hover:text-blue-300">
-        {showPaste ? 'Hide template' : 'Paste template'}
-      </button>
+      {initial ? (
+        <p className="text-xs text-gray-400">Click Install again after saving to apply changes to the CLIs.</p>
+      ) : (
+        <button onClick={() => setShowPaste((s) => !s)} className="text-xs text-blue-400 hover:text-blue-300">
+          {showPaste ? 'Hide template' : 'Paste template'}
+        </button>
+      )}
       {showPaste && (
         <div className="space-y-1">
           <textarea
@@ -128,7 +134,7 @@ export function AddServerForm({ onCancel, onCreated }: { onCancel: () => void; o
           disabled={submitting}
           className="px-3 py-1.5 text-sm bg-blue-600 hover:bg-blue-500 disabled:opacity-50 rounded-lg transition-colors"
         >
-          {submitting ? 'Adding...' : 'Add'}
+          {submitting ? 'Saving...' : initial ? 'Save' : 'Add'}
         </button>
         <button onClick={onCancel} className="px-3 py-1.5 text-sm bg-gray-700 hover:bg-gray-600 rounded-lg transition-colors">Cancel</button>
       </div>
