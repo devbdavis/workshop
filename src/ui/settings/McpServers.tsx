@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { McpServerConfig, McpInstallResult } from '@foundation/types';
+import { toMcpTemplate } from './mcp-template';
+import { AddServerForm } from './AddServerForm';
 
 interface ToolStatus {
   claude: boolean;
@@ -17,6 +19,7 @@ export function McpServers() {
   const [configs, setConfigs] = useState<McpServerConfig[]>([]);
   const [toolStatus, setToolStatus] = useState<ToolStatus | null>(null);
   const [importing, setImporting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [installingAll, setInstallingAll] = useState(false);
   const [installingId, setInstallingId] = useState<string | null>(null);
   const [lastResults, setLastResults] = useState<McpInstallResult[] | null>(null);
@@ -130,6 +133,12 @@ export function McpServers() {
         </div>
         <div className="flex gap-2">
           <button
+            onClick={() => setAdding((a) => !a)}
+            className="px-3 py-1.5 text-sm bg-gray-700 hover:bg-gray-600 rounded-lg transition-colors"
+          >
+            Add server
+          </button>
+          <button
             onClick={handleImport}
             disabled={importing}
             className="px-3 py-1.5 text-sm bg-gray-700 hover:bg-gray-600 disabled:opacity-50 rounded-lg transition-colors"
@@ -170,12 +179,19 @@ export function McpServers() {
       {/* Install results */}
       {lastResults && <InstallResults results={lastResults} onDismiss={() => setLastResults(null)} />}
 
+      {adding && (
+        <AddServerForm
+          onCancel={() => setAdding(false)}
+          onCreated={async () => { setAdding(false); await load(); }}
+        />
+      )}
+
       {/* Server list */}
       {configs.length === 0 ? (
         <div className="text-center py-8">
           <p className="text-sm text-gray-500 italic">No MCP servers configured.</p>
           <p className="text-xs text-gray-600 mt-1">
-            Click "Import from Claude" to pull in your Claude Code MCP servers.
+            Click "Add server" to create one, or "Import from Claude" to pull in your Claude Code MCP servers.
           </p>
         </div>
       ) : (
@@ -212,6 +228,20 @@ function ServerCard({
   onToggle: () => void;
   onDelete: () => void;
 }) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopyTemplate() {
+    const json = JSON.stringify(toMcpTemplate(config), null, 2);
+    try {
+      await navigator.clipboard.writeText(json);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard API is unavailable in non-secure contexts
+      window.prompt('Copy template', json);
+    }
+  }
+
   const typeColors: Record<string, string> = {
     stdio: 'bg-violet-900/60 text-violet-300',
     http: 'bg-sky-900/60 text-sky-300',
@@ -250,6 +280,13 @@ function ServerCard({
             title="Install in all available CLI tools"
           >
             {installing ? '...' : 'Install'}
+          </button>
+          <button
+            onClick={handleCopyTemplate}
+            className="text-xs px-2 py-1 rounded bg-gray-700 text-gray-300 hover:bg-gray-600 transition-colors"
+            title="Copy this config with env, header and URL secrets blanked (check args yourself)"
+          >
+            {copied ? 'Copied' : 'Copy template'}
           </button>
           <button
             onClick={onToggle}
