@@ -49,6 +49,23 @@ export function createMcpConfigRouter(deps: McpConfigRouterDeps): Router {
       res.status(400).json({ error: 'name and transportType are required' });
       return;
     }
+    // Names are passed as CLI args to `claude mcp`, so a leading '-' would read as a flag.
+    if (typeof name !== 'string' || name.trim() !== name || name.startsWith('-')) {
+      res.status(400).json({ error: 'name must not start with "-" or have surrounding spaces' });
+      return;
+    }
+    if (!['stdio', 'http', 'sse'].includes(transportType)) {
+      res.status(400).json({ error: 'transportType must be stdio, http or sse' });
+      return;
+    }
+    if (transportType === 'stdio' ? !command : !url) {
+      res.status(400).json({ error: transportType === 'stdio' ? 'command is required for stdio' : 'url is required for http/sse' });
+      return;
+    }
+    if (mcpConfigs.findByName(name)) {
+      res.status(409).json({ error: 'An MCP server with that name already exists' });
+      return;
+    }
     const config = mcpConfigs.create({
       name,
       transportType: transportType as McpTransportType,
