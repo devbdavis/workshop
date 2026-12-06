@@ -25,6 +25,11 @@ export function createClaudeAdapter(): McpToolAdapter {
       }
     },
 
+    async listStatus(): Promise<Record<string, string>> {
+      const { stdout } = await execFileAsync('claude', ['mcp', 'list'], { timeout: 60_000 });
+      return parseClaudeMcpStatus(stdout);
+    },
+
     async listServers(): Promise<Partial<McpServerConfig>[]> {
       const { stdout } = await execFileAsync('claude', ['mcp', 'list'], {
         timeout: 30_000,
@@ -112,6 +117,16 @@ export function createClaudeAdapter(): McpToolAdapter {
 }
 
 /** Parse `claude mcp get <name>` output into a partial config */
+/** Maps `name: target - ✓ Connected` lines from `claude mcp list` to their status text. */
+export function parseClaudeMcpStatus(stdout: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of stdout.split('\n')) {
+    const m = /^([^:]+):.* - (\S*\s*(?:Connected|Failed|Needs|Pending).*)$/.exec(line.trim());
+    if (m) out[m[1].trim()] = m[2].trim();
+  }
+  return out;
+}
+
 async function getServerDetails(name: string): Promise<Partial<McpServerConfig> | null> {
   const { stdout } = await execFileAsync('claude', ['mcp', 'get', name], {
     timeout: 15_000,

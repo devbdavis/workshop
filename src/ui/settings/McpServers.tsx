@@ -25,6 +25,17 @@ export function McpServers() {
   const [installingId, setInstallingId] = useState<string | null>(null);
   const [lastResults, setLastResults] = useState<McpInstallResult[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<Record<string, string> | null>(null);
+
+  async function loadStatus() {
+    setStatus(null);
+    try {
+      const res = await fetch('/api/mcp-configs/status');
+      setStatus(res.ok ? await res.json() : {});
+    } catch {
+      setStatus({});
+    }
+  }
 
   async function load() {
     try {
@@ -41,7 +52,7 @@ export function McpServers() {
     }
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); loadStatus(); }, []);
 
   async function handleImport() {
     setImporting(true);
@@ -78,6 +89,7 @@ export function McpServers() {
     } finally {
       setInstallingAll(false);
     }
+    await loadStatus();
   }
 
   async function handleInstallOne(id: string, tools: string[]) {
@@ -98,6 +110,7 @@ export function McpServers() {
     } finally {
       setInstallingId(null);
     }
+    await loadStatus();
   }
 
   async function handleToggle(config: McpServerConfig) {
@@ -210,6 +223,7 @@ export function McpServers() {
               config={config}
               availableTools={availableTools}
               installing={installingId === config.id}
+              status={status === null ? undefined : (status[config.name] ?? null)}
               onInstall={(tools) => handleInstallOne(config.id, tools)}
               onEdit={() => setEditingId(config.id)}
               onToggle={() => handleToggle(config)}
