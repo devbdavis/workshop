@@ -45,25 +45,9 @@ export function createMcpConfigRouter(deps: McpConfigRouterDeps): Router {
 
   router.post('/mcp-configs', (req, res) => {
     const { name, transportType, command, args, env, url, headers } = req.body;
-    if (!name || !transportType) {
-      res.status(400).json({ error: 'name and transportType are required' });
-      return;
-    }
-    // Names are passed as CLI args to `claude mcp`, so a leading '-' would read as a flag.
-    if (typeof name !== 'string' || name.trim() !== name || name.startsWith('-')) {
-      res.status(400).json({ error: 'name must not start with "-" or have surrounding spaces' });
-      return;
-    }
-    if (!['stdio', 'http', 'sse'].includes(transportType)) {
-      res.status(400).json({ error: 'transportType must be stdio, http or sse' });
-      return;
-    }
-    if (transportType === 'stdio' ? !command : !url) {
-      res.status(400).json({ error: transportType === 'stdio' ? 'command is required for stdio' : 'url is required for http/sse' });
-      return;
-    }
-    if (mcpConfigs.findByName(name)) {
-      res.status(409).json({ error: 'An MCP server with that name already exists' });
+    const error = validateConfig(req.body, null);
+    if (error) {
+      res.status(error.status).json({ error: error.message });
       return;
     }
     const config = mcpConfigs.create({
@@ -81,11 +65,19 @@ export function createMcpConfigRouter(deps: McpConfigRouterDeps): Router {
 
   router.put('/mcp-configs/:id', (req, res) => {
     const id = req.params.id as McpServerConfigId;
-    const updated = mcpConfigs.update(id, req.body);
-    if (!updated) {
+    const existing = mcpConfigs.findById(id);
+    if (!existing) {
       res.status(404).json({ error: 'MCP config not found' });
       return;
     }
+    // Toggling enabled alone must not fail on an imported config that lacks details.
+    const touchesDefinition = Object.keys(req.body).some((k) => k !== 'enabled');
+    const error = touchesDefinition ? validateConfig({ ...existing, ...req.body }, id) : null;
+    if (error) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
+    const updated = mcpConfigs.update(id, req.body)!;
     broadcast('mcp-config:updated', id);
     res.json(updated);
   });
@@ -168,6 +160,26 @@ export function createMcpConfigRouter(deps: McpConfigRouterDeps): Router {
 
     res.json({ results, configCount: configs.length });
   });
+
+  function validateConfig(
+    c: { name?: unknown; transportType?: unknown; command?: unknown; url?: unknown },
+    selfId: McpServerConfigId | null,
+  ): { status: number; message: string } | null {
+    if (!c.name || !c.transportType) return { status: 400, message: 'name and transportType are required' };
+    // Names are passed as CLI args to `claude mcp`, so a leading '-' would read as a flag.
+    if (typeof c.name !== 'string' || c.name.trim() !== c.name || c.name.startsWith('-')) {
+      return { status: 400, message: 'name must not start with "-" or have surrounding spaces' };
+    }
+    if (c.transportType !== 'stdio' && c.transportType !== 'http' && c.transportType !== 'sse') {
+      return { status: 400, message: 'transportType must be stdio, http or sse' };
+    }
+    if (c.transportType === 'stdio' ? !c.command : !c.url) {
+      return { status: 400, message: c.transportType === 'stdio' ? 'command is required for stdio' : 'url is required for http/sse' };
+    }
+    const clash = mcpConfigs.findByName(c.name);
+    if (clash && clash.id !== selfId) return { status: 409, message: 'An MCP server with that name already exists' };
+    return null;
+  }
 
   async function installToTools(
     config: import('@foundation/types').McpServerConfig,
