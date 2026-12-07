@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildItems, rankItems, type PaletteItem } from '../../src/ui/command-palette/palette-items';
-import type { Session, Track } from '../../src/foundation/types';
+import type { Session, Todo, Track } from '../../src/foundation/types';
 
 const item = (label: string, at?: string, sub?: string): PaletteItem => ({ key: label, kind: 'Page', label, to: '/', at, sub });
 
@@ -22,7 +22,7 @@ describe('rankItems', () => {
 });
 
 describe('buildItems', () => {
-  it('skips dead sessions, archived/hidden tracks, links sessions to the Sessions view', () => {
+  it('skips dead sessions, archived/hidden tracks and hidden-track todos, links sessions to the Sessions view', () => {
     const tracks = [
       { id: 't1', name: 'Workshop', status: 'active', updatedAt: '2026-01-01' },
       { id: 't2', name: 'Old', status: 'archived', updatedAt: '2026-01-01' },
@@ -33,8 +33,12 @@ describe('buildItems', () => {
       { id: 's2', trackId: 't1', name: 'gone', state: 'dead', updatedAt: '2026-01-01' },
       { id: 's3', trackId: 't3', name: 'on hidden', state: 'active', updatedAt: '2026-01-01' },
     ] as Session[];
-    const items = buildItems({ tracks, sessions, todos: [], reviews: [] }, []);
-    expect(items.map((i) => i.label)).toEqual(['Workshop', 'live']);
+    const todos = [
+      { id: 'd1', trackId: 't1', title: 'visible todo', status: 'ready', updatedAt: '2026-01-01' },
+      { id: 'd2', trackId: 't3', title: 'hidden todo', status: 'ready', updatedAt: '2026-01-01' },
+    ] as Todo[];
+    const items = buildItems({ tracks, sessions, todos, reviews: [] }, []);
+    expect(items.map((i) => i.label)).toEqual(['Workshop', 'live', 'visible todo']);
     expect(items[1]).toMatchObject({ sub: 'Workshop', to: '/sessions?session=s1', activity: 'working' });
   });
 });

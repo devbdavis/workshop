@@ -516,7 +516,7 @@ export function ScheduledTaskForm({ task, tracks, agents, onSave, onClose, onSav
             >
               <option value="">None (freeform)</option>
               {tracks
-                .filter((t) => t.status === 'active')
+                .filter((t) => t.status === 'active' && (!t.hidden || t.id === trackId))
                 .map((t) => (
                   <option key={t.id} value={t.id}>{t.name}</option>
                 ))}

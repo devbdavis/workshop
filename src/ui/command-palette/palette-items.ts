@@ -23,6 +23,7 @@ export interface PaletteData {
 
 export function buildItems(d: PaletteData, statics: PaletteItem[]): PaletteItem[] {
   const trackName = new Map(d.tracks.map((t) => [t.id as string, t.name]));
+  const hiddenTrackIds = new Set(d.tracks.filter((t) => t.hidden).map((t) => t.id as string));
   return [
     ...d.tracks
       .filter((t) => t.status === 'active' && isVisibleTrack(t))
@@ -40,7 +41,7 @@ export function buildItems(d: PaletteData, statics: PaletteItem[]): PaletteItem[
         activity: s.activityStatus,
       })),
     ...d.todos
-      .filter((t) => t.status !== 'done')
+      .filter((t) => t.status !== 'done' && !hiddenTrackIds.has(t.trackId))
       .map((t): PaletteItem => ({ key: `d:${t.id}`, kind: 'Todo', label: t.title, sub: trackName.get(t.trackId), to: `/kanban?todo=${t.id}`, at: t.updatedAt })),
     ...d.reviews
       .filter((r) => r.state !== 'removed' && r.state !== 'dismissed')

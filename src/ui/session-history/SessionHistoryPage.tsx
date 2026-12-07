@@ -21,6 +21,7 @@ interface SessionHistoryItem {
 interface TrackOption {
   id: string;
   name: string;
+  hidden?: boolean;
 }
 
 function relativeTime(iso: string | null): string {
@@ -213,7 +214,7 @@ export function SessionHistoryPage() {
     load();
     fetch('/api/tracks')
       .then((r) => (r.ok ? r.json() : []))
-      .then((data: TrackOption[]) => setTracks(data))
+      .then((data: TrackOption[]) => setTracks(data.filter((t) => !t.hidden)))
       .catch(() => { /* non-fatal — resume dropdown just stays empty */ });
   }, [load]);
 
