@@ -32,7 +32,7 @@ export function NewDiscussionModal({ teams, tracks, onSubmit, onClose }: Props) 
   const [trackId, setTrackId] = useState('');
   const [staleAfterMinutes, setStaleAfterMinutes] = useState(0);
 
-  const activeTracks = tracks.filter((t) => t.status === 'active');
+  const activeTracks = tracks.filter((t) => t.status === 'active' && !t.hidden);
   const canSubmit = teamId && title.trim();
 
   function handleSubmit(e: React.FormEvent) {

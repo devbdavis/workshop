@@ -124,8 +124,11 @@ export function KanbanBoard() {
   }, [loadData]);
 
   const trackNames = Object.fromEntries(tracks.map((t) => [t.id, t.name]));
+  const visibleTracks = tracks.filter((t) => !t.hidden);
+  const hiddenTrackIds = new Set(tracks.filter((t) => t.hidden).map((t) => t.id));
 
   const filteredTodos = todos.filter((t) => {
+    if (hiddenTrackIds.has(t.trackId)) return false;
     if (filterTrackId && t.trackId !== filterTrackId) return false;
     if (searchQuery && !fuzzyMatch(searchQuery, t.title)) return false;
     return true;
@@ -275,7 +278,7 @@ export function KanbanBoard() {
             className="px-3 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-300"
           >
             <option value="">All tracks</option>
-            {tracks.map((t) => (
+            {visibleTracks.map((t) => (
               <option key={t.id} value={t.id}>{t.name}</option>
             ))}
           </select>
@@ -346,7 +349,7 @@ export function KanbanBoard() {
 
       {showCreateModal && (
         <CreateTodoModal
-          tracks={tracks}
+          tracks={visibleTracks}
           defaultTrackId={filterTrackId || undefined}
           onClose={() => setShowCreateModal(false)}
           onCreate={handleCreateTodo}
@@ -355,7 +358,7 @@ export function KanbanBoard() {
 
       {showImportModal && (
         <ImportFromLinearModal
-          tracks={tracks.filter((t) => t.label !== 'system' && !t.hidden)}
+          tracks={visibleTracks.filter((t) => t.label !== 'system')}
           onClose={() => setShowImportModal(false)}
           onImported={loadData}
         />
