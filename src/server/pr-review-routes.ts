@@ -9,11 +9,13 @@ import type {
   SessionId,
   SessionProvider,
   TrackId,
+  Track,
   TrackRepo,
 } from '@foundation/types';
 import { isSessionProvider, resolveSessionProvider } from '@foundation/types.js';
 import type { PrReviewRepository, PrReviewFindingInput } from '@domain/pr-review/repository';
 import type { PrReviewDiscoveryPoller } from '@application/pr-review/discovery-poller';
+import { composeReviewTrackContext, type TrackContextResolver } from '@application/pr-review/track-context.js';
 import type { SessionRepository } from '@domain/session/repository';
 import type { TrackRepository } from '@domain/track/repository';
 import type { AgentRepository } from '@domain/agent/repository';
@@ -47,6 +49,9 @@ export interface PrReviewRouterDeps {
   filesystemScanner: FilesystemAgentScanner;
   settings: SettingsRepository;
   projectRoot: string;
+  trackContext: TrackContextResolver;
+  /** Vault reference section for a track, or null when its vault is empty. */
+  vaultContextFor: (track: Track) => string | null;
   terminal: {
     createSession: (
       trackId: TrackId,
@@ -109,7 +114,17 @@ function parseReportedFindings(raw: unknown): Omit<PrReviewFindingInput, 'anchor
 
 export function createPrReviewRouter(deps: PrReviewRouterDeps): Router {
   const router = Router();
-  const { reviews, discovery, gh, ghReview, sessions, tracks, agents, filesystemScanner, settings, projectRoot, terminal } = deps;
+  const { reviews, discovery, gh, ghReview, sessions, tracks, agents, filesystemScanner, settings, projectRoot, trackContext, vaultContextFor, terminal } = deps;
+
+  /** Best-effort: a resolver failure must not block the review itself. */
+  async function resolveTrackContext(owner: string, repo: string) {
+    try {
+      return await trackContext.resolve(owner, repo);
+    } catch (err) {
+      console.warn('[pr-review] track context resolution failed:', err instanceof Error ? err.message : err);
+      return null;
+    }
+  }
 
   /** The dedicated system track that hosts analysis sessions (lazily created, id cached in settings). */
   function ensureReviewTrack(): TrackId {
@@ -159,9 +174,15 @@ export function createPrReviewRouter(deps: PrReviewRouterDeps): Router {
         console.warn('[pr-review] head check failed:', err instanceof Error ? err.message : err);
       }
     }
+    const resolved = await resolveTrackContext(review.repoOwner, review.repoName);
     res.json({
       ...review,
       findings: reviews.findingsByReview(review.id),
+      trackContext: resolved && {
+        track: resolved.track && { id: resolved.track.id, name: resolved.track.name },
+        source: resolved.source,
+        candidates: resolved.candidates,
+      },
       currentHeadSha,
       prChangedSinceAnalysis: currentHeadSha != null && currentHeadSha !== review.headSha,
       session: session
@@ -290,8 +311,11 @@ export function createPrReviewRouter(deps: PrReviewRouterDeps): Router {
             ].join('\n')
           : null;
 
+      const contextTrack = (await resolveTrackContext(review.repoOwner, review.repoName))?.track;
+      const trackSection = contextTrack ? composeReviewTrackContext(contextTrack, vaultContextFor(contextTrack)) : null;
+
       const session = await terminal.createSession(trackId, {
-        systemPrompt: `## Agent: ${agent.name}\n\n${agent.systemPrompt}${readReviewSkill(projectRoot)}`,
+        systemPrompt: `## Agent: ${agent.name}\n\n${agent.systemPrompt}${readReviewSkill(projectRoot)}${trackSection ? `\n\n${trackSection}` : ''}`,
         provider,
         model,
         background: true,

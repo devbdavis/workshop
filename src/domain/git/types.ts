@@ -16,4 +16,6 @@ export interface GitStatus {
 export interface GitAdapter {
   getStatus(repoPath: string): Promise<GitStatus>;
   isGitRepo(path: string): Promise<boolean>;
+  /** `origin` remote URL, or undefined when there is none. */
+  getRemoteUrl(repoPath: string): Promise<string | undefined>;
 }

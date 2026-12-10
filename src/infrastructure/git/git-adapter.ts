@@ -104,5 +104,9 @@ export function createGitAdapter(): GitAdapter {
       const result = await runGit(['rev-parse', '--git-dir'], path);
       return result !== null;
     },
+
+    async getRemoteUrl(repoPath: string): Promise<string | undefined> {
+      return (await runGit(['remote', 'get-url', 'origin'], repoPath))?.trim() || undefined;
+    },
   };
 }
