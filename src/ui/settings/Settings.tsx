@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { PromptTemplates } from './PromptTemplates';
 import { McpServers } from './McpServers';
@@ -6,6 +7,7 @@ import { SoulEditor } from './SoulEditor';
 import { ThemeSelector } from './ThemeSelector';
 import { NotificationSettings } from './NotificationSettings';
 import { Repositories } from './Repositories';
+import { PrReviewTrackBindings } from './PrReviewTrackBindings';
 import { AgentsSettings } from './AgentsSettings';
 import { SkillsSettings } from './SkillsSettings';
 import { IssueTracking } from './IssueTracking';
@@ -38,6 +40,7 @@ const VALID_TABS = new Set<string>(SETTINGS_TABS.map((t) => t.id));
 export function Settings() {
   const { tab } = useParams<{ tab: string }>();
   const navigate = useNavigate();
+  const [reposVersion, setReposVersion] = useState(0);
 
   const activeTab: Tab = VALID_TABS.has(tab ?? '') ? (tab as Tab) : 'general';
 
@@ -117,7 +120,11 @@ export function Settings() {
       {activeTab === 'repositories' && (
         <div className="space-y-6">
           <section className="bg-gray-900 border border-gray-800 rounded-lg p-3 md:p-6">
-            <Repositories />
+            <Repositories onChange={() => setReposVersion((v) => v + 1)} />
+          </section>
+
+          <section className="bg-gray-900 border border-gray-800 rounded-lg p-3 md:p-6">
+            <PrReviewTrackBindings key={reposVersion} />
           </section>
         </div>
       )}
