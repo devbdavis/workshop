@@ -15,7 +15,7 @@ function tildeify(p: string): string {
   return p;
 }
 
-export function Repositories() {
+export function Repositories({ onChange }: { onChange?: () => void } = {}) {
   const [repos, setRepos] = useState<GlobalRepo[]>([]);
   const [repoRoot, setRepoRoot] = useState('/repos');
   const [editingRoot, setEditingRoot] = useState(false);
@@ -82,6 +82,7 @@ export function Repositories() {
         setShowAdd(false);
         setNewPath('');
         await load();
+        onChange?.();
         return;
       }
       setAddError(body.error || 'Failed to add repo');
@@ -90,6 +91,7 @@ export function Repositories() {
     setShowAdd(false);
     setNewPath('');
     await load();
+    onChange?.();
   }
 
   async function cloneRepo(url: string) {
@@ -109,6 +111,7 @@ export function Repositories() {
       setShowAdd(false);
       setCloneUrl('');
       await load();
+      onChange?.();
     } catch {
       setCloneError('Failed to clone repo');
     } finally {
@@ -120,6 +123,7 @@ export function Repositories() {
     if (!confirm('Remove this repo from the global registry?')) return;
     await fetch(`/api/repos/${id}`, { method: 'DELETE' });
     await load();
+    onChange?.();
   }
 
   function openAdd() {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
+import { Link } from 'react-router-dom';
 import type { PrReview, PrReviewFinding, PrReviewVerdict } from '@foundation/types';
 import { FindingCard } from './FindingCard';
 import { STATE_BADGE } from './PrReviewsPage';
@@ -26,7 +27,39 @@ type ReviewWithFindings = PrReview & {
   session: ReviewSessionInfo | null;
   currentHeadSha?: string;
   prChangedSinceAnalysis?: boolean;
+  trackContext?: {
+    track: { id: string; name: string } | null;
+    source: 'bound' | 'auto' | 'none' | 'ambiguous' | 'unmatched';
+    candidates: { id: string; name: string }[];
+  } | null;
 };
+
+const BIND_HINT = 'Bind this repo to a track in Settings → Repositories';
+
+function TrackContextChip({ ctx }: { ctx: ReviewWithFindings['trackContext'] }) {
+  const base = 'px-1.5 py-0.5 rounded border text-[11px]';
+  if (ctx?.track) {
+    return (
+      <span className={`${base} border-gray-700 bg-gray-800 text-gray-300`}>
+        Track context:{' '}
+        <Link to={`/tracks/${ctx.track.id}`} className="text-blue-400 hover:text-blue-300">{ctx.track.name}</Link>
+        <span className="text-gray-500"> ({ctx.source})</span>
+      </span>
+    );
+  }
+  if (ctx?.source === 'ambiguous') {
+    return (
+      <span title={BIND_HINT} className={`${base} border-amber-700/50 bg-amber-900/20 text-amber-300`}>
+        Track context: ambiguous ({ctx.candidates.map((c) => c.name).join(', ')})
+      </span>
+    );
+  }
+  return (
+    <span title={ctx?.source === 'unmatched' ? BIND_HINT : undefined} className={`${base} border-gray-800 text-gray-500`}>
+      No track context
+    </span>
+  );
+}
 
 const VERDICT_OPTIONS: Array<{ value: PrReviewVerdict; label: string }> = [
   { value: 'approve', label: 'Approve' },
@@ -160,6 +193,7 @@ export function PrReviewDetail({ reviewId, refreshKey, onChanged, team }: Props)
           </a>
           {review.prAuthor && <span>by {review.prAuthor}</span>}
           {review.prBranch && <span className="font-mono">{review.prBranch}</span>}
+          <TrackContextChip ctx={review.trackContext} />
         </div>
         <div className="flex flex-wrap items-center gap-2 pt-1">
           {(!submitted || prChanged) && (

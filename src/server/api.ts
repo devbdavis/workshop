@@ -83,6 +83,8 @@ import { createPrReviewRepository } from '@infrastructure/persistence/pr-review-
 import { createPrReviewDiscoveryPoller } from '@application/pr-review/discovery-poller.js';
 import { createStaleAgentReaper } from '@application/session-cleanup/stale-agent-reaper.js';
 import { createPrReviewRouter } from './pr-review-routes.js';
+import { createPrReviewTrackRouter } from './pr-review-track-routes.js';
+import { createTrackContextResolver } from '@application/pr-review/track-context.js';
 import {
   detectAvailability,
   parseEditorChoice,
@@ -311,6 +313,14 @@ export function createApiRouter(deps: ApiRouterDeps = {}): Router {
   router.use(createPrDiffRouter({ todos, forge: forgeAdapter }));
 
   // Mount PR-review dashboard sub-router
+  const globalRepos = createGlobalRepoRepository();
+  const prReviewTrackContext = createTrackContextResolver({
+    tracks,
+    globalRepos,
+    settings: settingsRepo,
+    remoteOf: (p) => gitAdapter.getRemoteUrl(p),
+  });
+  router.use(createPrReviewTrackRouter({ resolver: prReviewTrackContext, globalRepos, tracks, settings: settingsRepo }));
   const prReviewRouter = createPrReviewRouter({
     reviews: prReviews,
     discovery: prReviewDiscovery,
@@ -322,6 +332,8 @@ export function createApiRouter(deps: ApiRouterDeps = {}): Router {
     filesystemScanner,
     settings: settingsRepo,
     projectRoot,
+    trackContext: prReviewTrackContext,
+    vaultContextFor: (t) => composeVaultContext(vaultReader, slugifyTrackName(t.name)),
     terminal,
   });
   router.use(prReviewRouter);
@@ -427,7 +439,6 @@ export function createApiRouter(deps: ApiRouterDeps = {}): Router {
   router.use(discussionRouter);
 
   // Mount repo + settings sub-router
-  const globalRepos = createGlobalRepoRepository();
   const repoRouter = createRepoRouter({ repos: globalRepos, settings: settingsRepo });
   router.use(repoRouter);
 
