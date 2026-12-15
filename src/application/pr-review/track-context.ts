@@ -93,6 +93,19 @@ export function createTrackContextResolver(deps: TrackContextDeps) {
       return resolveFromSlug(slug, await globalReposForSlug(slug));
     },
 
+    /** A local clone of `owner/repo` to cut a review worktree from: registered repos first, then track repos. */
+    async findLocalClone(owner: string, repo: string): Promise<string | null> {
+      const slug = `${owner}/${repo}`.toLowerCase();
+      const [global] = await globalReposForSlug(slug);
+      if (global) return global.path;
+      for (const track of tracks.findAll().filter(isEligibleTrack)) {
+        for (const r of tracks.findReposByTrack(track.id)) {
+          if ((await slugOf(r.path, r.remoteUrl)) === slug) return r.path;
+        }
+      }
+      return null;
+    },
+
     /** Per-global-repo binding + what auto would pick — drives the settings UI. */
     async listBindings() {
       const all = globalRepos.findAll();

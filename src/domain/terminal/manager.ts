@@ -51,6 +51,10 @@ export interface CreateSessionOptions {
   worktreeMode?: boolean;
   /** Repos to create worktrees for. Required when worktreeMode is true. */
   repos?: TrackRepo[];
+  /** Fetch this ref from origin (e.g. `pull/12/head`) and start the worktree there instead of the default branch. */
+  worktreeStartRef?: string;
+  /** Start in the workspace root, not inside a single repo's worktree — keeps an untrusted checkout's .claude/.mcp.json from loading. */
+  stayAtWorkspaceRoot?: boolean;
   /** Handoff: continue in another session's directory, taking ownership of its worktrees (moved, not copied), and stop its CLI. */
   handoffFrom?: { sessionId: SessionId; worktreeRoot?: string; workingDirectory: string };
   /** Issue key to append to the worktree branch name (e.g. "ASY-1402"). */
