@@ -1,0 +1,13 @@
+{
+  "name": "Git Hygiene",
+  "description": "Weekly upkeep for every local clone under the repo root and every repo registered in Workshop: prunes stale remote refs and worktree records, deletes local branches whose work is already on origin's default branch (including squash merges and empty leftover session branches), clears Workshop's temp refs, and runs git's incremental maintenance. Unmerged or unpushed work and branches checked out in a worktree are never touched.",
+  "scheduleConfig": {
+    "preset": "weekly",
+    "time": "07:30",
+    "dayOfWeek": 1
+  },
+  "taskPrompt": "Run the git hygiene script:\n\n```\nbash ~/.claude/scripts/git-hygiene.sh\n```\n\nIt runs unattended and is safe to run as-is. Do not delete, reset, or clean anything yourself beyond what the script does. Report the output in a few lines: totals per repo, any repo whose fetch or maintenance failed, and any kept workshop/ branches it listed. If the script errored, report the full error output.",
+  "enabled": true,
+  "scriptFile": "scripts/schedules/git-hygiene.sh",
+  "scriptInstallPath": "~/.claude/scripts/git-hygiene.sh"
+}
