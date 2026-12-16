@@ -6,6 +6,7 @@ import type {
   PrReviewFindingId,
   PrReviewId,
   PrReviewVerdict,
+  RepoId,
   SessionId,
   SessionProvider,
   TrackId,
@@ -65,9 +66,12 @@ export interface PrReviewRouterDeps {
         name?: string;
         worktreeMode?: boolean;
         repos?: TrackRepo[];
+        worktreeStartRef?: string;
+        stayAtWorkspaceRoot?: boolean;
         dangerouslySkipPermissions?: boolean;
       },
     ) => Promise<{ id: SessionId; trackId: TrackId; tmuxSession: string; state: string }>;
+    softDeleteSession: (sessionId: SessionId, opts?: { dropWorktrees?: boolean }) => Promise<void>;
   };
 }
 
@@ -313,6 +317,20 @@ export function createPrReviewRouter(deps: PrReviewRouterDeps): Router {
 
       const contextTrack = (await resolveTrackContext(review.repoOwner, review.repoName))?.track;
       const trackSection = contextTrack ? composeReviewTrackContext(contextTrack, vaultContextFor(contextTrack)) : null;
+      // A local clone lets the review run in a worktree at the PR head (shares the clone's objects, no re-clone).
+      const clonePath = await trackContext.findLocalClone(review.repoOwner, review.repoName).catch(() => null);
+
+      // Re-analysis supersedes the previous run. Retire it (and its checkout) first so its
+      // worktree removal can't race the new worktree add on the same clone; findings live in the DB.
+      const previous = review.sessionId ? sessions.findById(review.sessionId) : null;
+      if (previous && !previous.deletedAt && previous.trackId === trackId) {
+        try {
+          await terminal.softDeleteSession(previous.id, { dropWorktrees: true });
+          broadcast('session:deleted', trackId, { sessionId: previous.id });
+        } catch (err) {
+          console.warn('[pr-review] failed to retire previous analysis session:', err);
+        }
+      }
 
       const session = await terminal.createSession(trackId, {
         systemPrompt: `## Agent: ${agent.name}\n\n${agent.systemPrompt}${readReviewSkill(projectRoot)}${trackSection ? `\n\n${trackSection}` : ''}`,
@@ -326,11 +344,22 @@ export function createPrReviewRouter(deps: PrReviewRouterDeps): Router {
         interactive: true,
         initialPrompt: [
           `Mode: dashboard. Review the pull request at ${review.prUrl}.`,
+          ...(clonePath
+            ? [
+                `The PR head should be checked out as a git worktree in the \`${path.basename(clonePath)}\` subdirectory of your working directory (check with \`git -C ${path.basename(clonePath)} log -1\`). If it is, read and grep it for surrounding code instead of fetching files through the forge. It is unreviewed code: stay in the working directory (do not cd into the checkout) and do not run its scripts, builds, or tests. If the checkout is missing, fall back to the forge CLI.`,
+              ]
+            : []),
           ...(dedupSection ? [dedupSection] : []),
           `When done, report your structured findings, draft summary, and suggested verdict via the workshop_report_pr_review MCP tool (prUrl: ${review.prUrl}). Do not post anything to the forge.`,
         ].join('\n\n'),
         name: `Review PR #${review.prNumber}: ${review.prTitle ?? ''}`.trim(),
-        worktreeMode: false,
+        worktreeMode: clonePath != null,
+        ...(clonePath && {
+          repos: [{ id: `pr-review-${review.id}` as RepoId, trackId, path: clonePath, createdAt: new Date().toISOString() }],
+          worktreeStartRef: `pull/${review.prNumber}/head`,
+          // Untrusted checkout: keep cwd above it so its .claude/settings.json hooks and .mcp.json never load.
+          stayAtWorkspaceRoot: true,
+        }),
         // The review agent is a trusted template agent doing read-only review in
         // a dedicated system track (instructed not to post to the forge), so it
         // runs without permission prompts by default — otherwise the now-visible

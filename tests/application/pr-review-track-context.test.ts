@@ -101,6 +101,15 @@ describe('track context resolver', () => {
   });
 });
 
+describe('findLocalClone', () => {
+  it('prefers a registered repo, falls back to a track repo, and returns null when none match', async () => {
+    const tracks = [track('t', ['/b/workshop'])];
+    expect(await setup(tracks, [{ id: 'g1', path: '/a/workshop' }]).findLocalClone('devbdavis', 'workshop')).toBe('/a/workshop');
+    expect(await setup(tracks).findLocalClone('DevBDavis', 'workshop')).toBe('/b/workshop');
+    expect(await setup(tracks).findLocalClone('devbdavis', 'nope')).toBeNull();
+  });
+});
+
 describe('composeReviewTrackContext', () => {
   it('returns null when the track has nothing to say', () => {
     expect(composeReviewTrackContext(track('t', []), null)).toBeNull();

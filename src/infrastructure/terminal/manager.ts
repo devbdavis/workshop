@@ -5,6 +5,7 @@ import { writeFileSync, readFileSync, mkdirSync, rmSync, existsSync, chmodSync, 
 const execAsync = promisify(exec);
 import path from 'path';
 import { v4 as uuid } from 'uuid';
+import { dropWorktrees } from './worktree-drop.js';
 import type { SessionRepository } from '@domain/session/repository';
 import type { Session, SessionId, TrackId, TrackRepo } from '@foundation/types';
 import { isClaudeHarness } from '@foundation/types';
@@ -186,6 +187,8 @@ const WORKTREE_SYMLINK_DIRS = ['node_modules', '.venv'];
 
 interface WorktreeMeta {
   repos: Array<{ path: string; name: string }>;
+  /** Session branch created for these worktrees — the only branch dropWorktrees may delete. */
+  branch?: string;
 }
 
 /** Subset of .claude/settings.json we read and merge across repos */
@@ -284,7 +287,17 @@ async function fetchAndResolveBase(repoPath: string): Promise<string | undefined
  * All repos are processed in parallel — significant speedup for multi-repo tracks.
  * Returns the workspace path. Throws on failure (caller should handle gracefully).
  */
-async function createWorktrees(sessionId: string, repos: TrackRepo[], sessionName?: string, issueKey?: string, agentsRules?: string | null): Promise<string> {
+/** Fetch only `ref` (no full `fetch origin` — costly on huge repos) into a session-private ref and return it. */
+async function fetchStartRef(repoPath: string, ref: string, sessionId: string): Promise<string> {
+  const localRef = `refs/workshop/start/${sessionId}`;
+  await execAsync(
+    `git -C ${JSON.stringify(repoPath)} fetch origin --quiet ${JSON.stringify(`+${ref}:${localRef}`)}`,
+    { timeout: GIT_FETCH_TIMEOUT_MS, killSignal: 'SIGKILL' },
+  );
+  return localRef;
+}
+
+async function createWorktrees(sessionId: string, repos: TrackRepo[], sessionName?: string, issueKey?: string, agentsRules?: string | null, startRef?: string): Promise<string> {
   const workspaceDir = path.join(SESSION_DATA_DIR, sessionId, 'workspace');
   mkdirSync(workspaceDir, { recursive: true });
 
@@ -294,11 +307,16 @@ async function createWorktrees(sessionId: string, repos: TrackRepo[], sessionNam
     const repoName = path.basename(repo.path);
     const worktreePath = path.join(workspaceDir, repoName);
 
-    const base = await fetchAndResolveBase(repo.path);
+    const base = startRef ? await fetchStartRef(repo.path, startRef, sessionId) : await fetchAndResolveBase(repo.path);
     const startPoint = base ? ` ${JSON.stringify(base)}` : '';
-    await execAsync(
-      `git -C ${JSON.stringify(repo.path)} worktree add ${JSON.stringify(worktreePath)} -b ${JSON.stringify(branch)}${startPoint}`,
-    );
+    try {
+      await execAsync(
+        `git -C ${JSON.stringify(repo.path)} worktree add ${JSON.stringify(worktreePath)} -b ${JSON.stringify(branch)}${startPoint}`,
+      );
+    } finally {
+      // The fetched start ref is only a handle; the session branch (if created) holds the commit.
+      if (startRef && base) await execAsync(`git -C ${JSON.stringify(repo.path)} update-ref -d ${JSON.stringify(base)}`).catch(() => {});
+    }
 
     const symlinksMade: string[] = [];
     for (const dir of WORKTREE_SYMLINK_DIRS) {
@@ -337,6 +355,7 @@ async function createWorktrees(sessionId: string, repos: TrackRepo[], sessionNam
   // Write metadata so cleanup can locate the original repo paths
   const meta: WorktreeMeta = {
     repos: repos.map((r) => ({ path: r.path, name: path.basename(r.path) })),
+    branch,
   };
   writeFileSync(path.join(workspaceDir, '.worktree-meta.json'), JSON.stringify(meta), 'utf-8');
 
@@ -355,13 +374,13 @@ async function createWorktrees(sessionId: string, repos: TrackRepo[], sessionNam
  * Ensures agents directed by their system/initial prompt operate in the isolated
  * worktree rather than the canonical clone.
  */
-function rewritePathsForWorktree(prompt: string, repos: TrackRepo[], worktreeRoot: string): string {
+export function rewritePathsForWorktree(prompt: string, repos: TrackRepo[], worktreeRoot: string): string {
   let result = prompt;
   for (const repo of repos) {
     const worktreePath = path.join(worktreeRoot, path.basename(repo.path));
-    // Replace with-trailing-slash variant first to avoid partial replacements
-    result = result.split(repo.path + '/').join(worktreePath + '/');
-    result = result.split(repo.path).join(worktreePath);
+    // Boundary lookahead so /x/grafana doesn't rewrite /x/grafana-ops.
+    const escaped = repo.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    result = result.replace(new RegExp(`${escaped}(?![\\w.-])`, 'g'), () => worktreePath);
   }
   return result;
 }
@@ -494,6 +513,7 @@ function cleanupWorktrees(workspaceDir: string): void {
       } catch {
         // Best-effort — git prune will clean up the ref later
       }
+
     }
   } catch {
     // Malformed metadata — proceed; directory removal handles files
@@ -846,13 +866,13 @@ export function createTerminalManager(
               }
             }
             const worktreeRoot = await createWorktrees(
-              session.id, options.repos, options.name, options.issueKey, agentsRules,
+              session.id, options.repos, options.name, options.issueKey, agentsRules, options.worktreeStartRef,
             );
             sessionRepo.updateWorktreeRoot(session.id, worktreeRoot);
             session.worktreeRoot = worktreeRoot;
             // If there's only one repo, drop directly into it — no reason to sit
             // in the workspace root when there's nothing else to navigate around.
-            cwd = options.repos.length === 1
+            cwd = options.repos.length === 1 && !options.stayAtWorkspaceRoot
               ? path.join(worktreeRoot, path.basename(options.repos[0].path))
               : worktreeRoot;
             sessionRepo.updateWorkingDirectory(session.id, cwd);
@@ -933,7 +953,7 @@ export function createTerminalManager(
       clearSessionMaps(sessionId);
     },
 
-    async softDeleteSession(sessionId: SessionId): Promise<void> {
+    async softDeleteSession(sessionId: SessionId, opts?: { dropWorktrees?: boolean }): Promise<void> {
       const session = sessionRepo.findById(sessionId);
       if (!session) return;
 
@@ -962,6 +982,8 @@ export function createTerminalManager(
       } catch {
         // Already dead — fine
       }
+
+      if (opts?.dropWorktrees && session.worktreeRoot) await dropWorktrees(session.worktreeRoot);
 
       sessionRepo.softDelete(sessionId);
       clearSessionMaps(sessionId);

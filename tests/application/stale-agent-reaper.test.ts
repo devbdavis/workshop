@@ -20,6 +20,7 @@ function session(id: string, trackId: string, ageHours: number): Session {
 
 function harness(sessions: Session[]) {
   const destroyed: string[] = [];
+  const opts: unknown[] = [];
   const settings = {
     get: (key: string) =>
       key === 'pr_review_track_id' ? 'pr-track' : key === 'linear_ticket_track_id' ? 'linear-track' : null,
@@ -31,21 +32,22 @@ function harness(sessions: Session[]) {
     } as any,
     settings,
     terminal: {
-      softDeleteSession: async (id: string) => { destroyed.push(id); },
+      softDeleteSession: async (id: string, o?: unknown) => { destroyed.push(id); opts.push(o); },
     } as any,
     broadcast: vi.fn(),
   });
-  return { reaper, destroyed };
+  return { reaper, destroyed, opts };
 }
 
 describe('createStaleAgentReaper', () => {
   it('terminates sessions older than 48h in both disposable tracks', async () => {
-    const { reaper, destroyed } = harness([
+    const { reaper, destroyed, opts } = harness([
       session('old-review', 'pr-track', 49),
       session('old-linear', 'linear-track', 100),
     ]);
     expect(await reaper.reapNow()).toBe(2);
     expect(destroyed).toEqual(['old-review', 'old-linear']);
+    expect(opts).toEqual([{ dropWorktrees: true }, { dropWorktrees: true }]);
   });
 
   it('leaves fresh sessions and sessions on other tracks alone', async () => {
