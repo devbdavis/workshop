@@ -71,6 +71,7 @@ export interface PrReviewRouterDeps {
         dangerouslySkipPermissions?: boolean;
       },
     ) => Promise<{ id: SessionId; trackId: TrackId; tmuxSession: string; state: string }>;
+    softDeleteSession: (sessionId: SessionId, opts?: { dropWorktrees?: boolean }) => Promise<void>;
   };
 }
 
@@ -318,6 +319,18 @@ export function createPrReviewRouter(deps: PrReviewRouterDeps): Router {
       const trackSection = contextTrack ? composeReviewTrackContext(contextTrack, vaultContextFor(contextTrack)) : null;
       // A local clone lets the review run in a worktree at the PR head (shares the clone's objects, no re-clone).
       const clonePath = await trackContext.findLocalClone(review.repoOwner, review.repoName).catch(() => null);
+
+      // Re-analysis supersedes the previous run. Retire it (and its checkout) first so its
+      // worktree removal can't race the new worktree add on the same clone; findings live in the DB.
+      const previous = review.sessionId ? sessions.findById(review.sessionId) : null;
+      if (previous && !previous.deletedAt && previous.trackId === trackId) {
+        try {
+          await terminal.softDeleteSession(previous.id, { dropWorktrees: true });
+          broadcast('session:deleted', trackId, { sessionId: previous.id });
+        } catch (err) {
+          console.warn('[pr-review] failed to retire previous analysis session:', err);
+        }
+      }
 
       const session = await terminal.createSession(trackId, {
         systemPrompt: `## Agent: ${agent.name}\n\n${agent.systemPrompt}${readReviewSkill(projectRoot)}${trackSection ? `\n\n${trackSection}` : ''}`,

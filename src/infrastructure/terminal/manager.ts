@@ -5,6 +5,7 @@ import { writeFileSync, readFileSync, mkdirSync, rmSync, existsSync, chmodSync, 
 const execAsync = promisify(exec);
 import path from 'path';
 import { v4 as uuid } from 'uuid';
+import { dropWorktrees } from './worktree-drop.js';
 import type { SessionRepository } from '@domain/session/repository';
 import type { Session, SessionId, TrackId, TrackRepo } from '@foundation/types';
 import { isClaudeHarness } from '@foundation/types';
@@ -186,6 +187,8 @@ const WORKTREE_SYMLINK_DIRS = ['node_modules', '.venv'];
 
 interface WorktreeMeta {
   repos: Array<{ path: string; name: string }>;
+  /** Session branch created for these worktrees — the only branch dropWorktrees may delete. */
+  branch?: string;
 }
 
 /** Subset of .claude/settings.json we read and merge across repos */
@@ -352,6 +355,7 @@ async function createWorktrees(sessionId: string, repos: TrackRepo[], sessionNam
   // Write metadata so cleanup can locate the original repo paths
   const meta: WorktreeMeta = {
     repos: repos.map((r) => ({ path: r.path, name: path.basename(r.path) })),
+    branch,
   };
   writeFileSync(path.join(workspaceDir, '.worktree-meta.json'), JSON.stringify(meta), 'utf-8');
 
@@ -509,6 +513,7 @@ function cleanupWorktrees(workspaceDir: string): void {
       } catch {
         // Best-effort — git prune will clean up the ref later
       }
+
     }
   } catch {
     // Malformed metadata — proceed; directory removal handles files
@@ -948,7 +953,7 @@ export function createTerminalManager(
       clearSessionMaps(sessionId);
     },
 
-    async softDeleteSession(sessionId: SessionId): Promise<void> {
+    async softDeleteSession(sessionId: SessionId, opts?: { dropWorktrees?: boolean }): Promise<void> {
       const session = sessionRepo.findById(sessionId);
       if (!session) return;
 
@@ -977,6 +982,8 @@ export function createTerminalManager(
       } catch {
         // Already dead — fine
       }
+
+      if (opts?.dropWorktrees && session.worktreeRoot) await dropWorktrees(session.worktreeRoot);
 
       sessionRepo.softDelete(sessionId);
       clearSessionMaps(sessionId);

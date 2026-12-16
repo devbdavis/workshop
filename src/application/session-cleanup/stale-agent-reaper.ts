@@ -17,7 +17,7 @@ const SWEEP_INTERVAL_MS = 60 * 60 * 1_000;
 export interface StaleAgentReaperDeps {
   sessions: SessionRepository;
   settings: SettingsRepository;
-  terminal: { softDeleteSession(sessionId: SessionId): Promise<void> };
+  terminal: { softDeleteSession(sessionId: SessionId, opts?: { dropWorktrees?: boolean }): Promise<void> };
   broadcast: (type: 'session:deleted', trackId: string) => void;
 }
 
@@ -48,7 +48,8 @@ export function createStaleAgentReaper(deps: StaleAgentReaperDeps): StaleAgentRe
           // Soft-delete, like every other retire path: tmux dies and the session
           // leaves the active list, but the scrollback stays readable in the
           // recycle bin until purgeExpiredSessions() drops it after 7 days.
-          await deps.terminal.softDeleteSession(session.id);
+          // Worktrees go now: a disposable run is never resumed, and review checkouts are large.
+          await deps.terminal.softDeleteSession(session.id, { dropWorktrees: true });
           deps.broadcast('session:deleted', session.trackId);
           reaped++;
           console.log(
