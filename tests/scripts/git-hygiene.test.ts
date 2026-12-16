@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -20,7 +20,8 @@ function commitFile(cwd: string, file: string, content: string, msg: string) {
 }
 
 beforeAll(() => {
-  dir = mkdtempSync(path.join(os.tmpdir(), 'workshop-git-hygiene-'));
+  // realpath: git records worktree paths resolved (/private/var/... on macOS), and the script compares them to $HOME.
+  dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'workshop-git-hygiene-')));
   const origin = path.join(dir, 'origin.git');
   const root = path.join(dir, 'root');
   clone = path.join(root, 'repo');
@@ -59,7 +60,8 @@ beforeAll(() => {
 
   output = execFileSync('/bin/bash', [SCRIPT, root], {
     encoding: 'utf-8',
-    env: { ...process.env, WORKSHOP_DB: path.join(dir, 'no.db') },
+    // HOME = the temp dir, so the stale worktree counts as this machine's.
+    env: { ...process.env, HOME: dir, WORKSHOP_DB: path.join(dir, 'no.db') },
   });
 });
 
@@ -88,5 +90,34 @@ describe('git-hygiene.sh', () => {
   it('runs incremental maintenance', () => {
     expect(output).not.toContain('maintenance failed');
     expect(existsSync(path.join(clone, '.git', 'objects', 'info', 'commit-graphs'))).toBe(true);
+  });
+});
+
+describe('git-hygiene.sh worktree prune guard', () => {
+  it("leaves missing worktrees outside $HOME alone (another machine's or a container's)", () => {
+    const d = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'workshop-git-hygiene-guard-')));
+    try {
+      const origin = path.join(d, 'origin.git');
+      const repo = path.join(d, 'root', 'repo');
+      mkdirSync(path.join(d, 'root'));
+      execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+      execFileSync('git', ['clone', '-q', origin, repo], { stdio: 'pipe' });
+      git(repo, 'checkout', '-q', '-b', 'main');
+      commitFile(repo, 'a.txt', 'a\n', 'init');
+      git(repo, 'push', '-q', '-u', 'origin', 'main');
+      git(repo, 'worktree', 'add', '-q', path.join(d, 'elsewhere'), '-b', 'workshop/elsewhere');
+      rmSync(path.join(d, 'elsewhere'), { recursive: true, force: true });
+
+      const out = execFileSync('/bin/bash', [SCRIPT, path.join(d, 'root')], {
+        encoding: 'utf-8',
+        env: { ...process.env, HOME: path.join(d, 'not-here'), WORKSHOP_DB: path.join(d, 'no.db') },
+      });
+
+      expect(out).toContain('worktree prune skipped');
+      expect(git(repo, 'worktree', 'list')).toContain('elsewhere');
+      expect(git(repo, 'branch', '--format=%(refname:short)')).toContain('workshop/elsewhere');
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
   });
 });

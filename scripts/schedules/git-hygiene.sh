@@ -74,7 +74,15 @@ for repo in "${repos[@]}"; do
     echo "  $name: fetch failed, using last-known origin refs"
     failed=1
   fi
-  git -C "$top" worktree prune
+  # A worktree record whose directory is missing is only pruned when it lives under this
+  # machine's $HOME. A clone shared with a container (or another host) records worktrees at
+  # paths that don't exist here; pruning those would break them on the other side.
+  foreign=$(git -C "$top" worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^prunable/{print p}' | grep -vc "^$HOME/")
+  if [[ "$foreign" -gt 0 ]]; then
+    echo "  $name: $foreign missing worktree(s) outside $HOME (container or another machine?), worktree prune skipped"
+  else
+    git -C "$top" worktree prune
+  fi
 
   # Workshop's per-session fetch handles (refs/workshop/start/*) are only ever transient.
   stale_refs=0
